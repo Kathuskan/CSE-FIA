@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Source of Truth** | Approved PRD v1.1, Approved Architecture v1.1, Approved Stage 04 Baseline |
 | **Schedule Model** | **Effort-based roadmap** *(no arbitrary calendar deadline invented)* |
 

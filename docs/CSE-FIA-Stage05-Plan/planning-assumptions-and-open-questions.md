@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PENDING PRODUCT OWNER APPROVAL` (For Remaining Operational Choices Below) |
+| **Status** | `APPROVED` (Stage 05 Plan Approved; Deferred Operational Choices Tracked in Section 4) |
 | **Source of Truth** | Product Owner explicit Stage 04 approval, Approved PRD v1.1, Approved Architecture v1.1 |
 
 ## 1. Confirmed Decisions Carried Into Stage 05 (`CONFIRMED BY PRODUCT OWNER`)

@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Governance Rule** | Single clear owner per task; **Antigravity** is the primary coding agent; **Product Owner** retains final authority and mandatory human data-verification sign-off. |
 
 ## Role & Authority Boundaries

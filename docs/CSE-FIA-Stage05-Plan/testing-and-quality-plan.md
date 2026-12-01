@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` (Test Mapping) / `APPROVED` (Deliverable E Thresholds) |
+| **Status** | `APPROVED` |
 | **Source of Truth** | Approved PRD v1.1 (Deliverable E), Approved Architecture v1.1 (Section 15), Stage 04 `docs/07-evaluation/` & `docs/09-development/testing-strategy.md` |
 
 ## Ten-Dimension Validation Strategy
