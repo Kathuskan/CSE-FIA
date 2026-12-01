@@ -1,0 +1,85 @@
+# =============================================================================
+# CSE-FIA — Repository ignore rules
+# Policy (NFR-007 / privacy-and-data-handling.md): never commit secrets,
+# raw annual-report PDFs, local databases, vector stores, or model artifacts.
+# =============================================================================
+
+# --- Secrets & environment ---------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials*.json
+service-account*.json
+
+# --- Annual reports, source documents & restricted datasets ------------------
+*.pdf
+*.PDF
+data/
+reports/
+raw_pdfs/
+pdf_cache/
+docling_cache/
+*.parquet
+*.feather
+
+# --- Local databases & vector stores -----------------------------------------
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+qdrant_storage/
+qdrant_data/
+backups/
+
+# --- Evaluation / experiment artifacts ---------------------------------------
+mlruns/
+mlartifacts/
+eval/results/
+eval/outputs/
+
+# --- Models ------------------------------------------------------------------
+*.onnx
+*.gguf
+*.safetensors
+*.bin
+models/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.python-eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# --- Node / frontend ---------------------------------------------------------
+node_modules/
+frontend/dist/
+frontend/coverage/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+
+# --- OS / editors ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.log
