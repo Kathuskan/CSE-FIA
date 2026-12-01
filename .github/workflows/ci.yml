@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Repository safety check
+        run: python3 scripts/check_repo_safety.py
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install Python dev environment (locked)
+        run: uv sync --all-packages --frozen
+
+      - name: Python lint, format, types, tests
+        run: |
+          uv run --all-packages --frozen ruff check .
+          uv run --all-packages --frozen ruff format --check .
+          uv run --all-packages --frozen mypy
+          uv run --all-packages --frozen pytest
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend lint, format, types
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run check
