@@ -34,8 +34,9 @@ The **CSE Financial Intelligence Agent (CSE-FIA)** is a beginner-friendly, facts
 
 ## Project Lifecycle Status
 
-* **Stage 01 — DISCOVER:** Complete
+* **Stage 01 — DISCOVER:** Completed
 * **Stage 02 — DEFINE (PRD & MVP Spec v1.1):** Approved
 * **Stage 03 — DESIGN (Technical Architecture v1.1):** Approved
-* **Stage 04 — DOCUMENT (Documentation Baseline v1.0):** Ready for Product Owner Review
-* **Stage 05 — PLAN / BUILD:** Pending Stage 04 Sign-Off (No implementation code generated)
+* **Stage 04 — DOCUMENT (Documentation Baseline v1.0):** Approved
+* **Stage 05 — PLAN (Implementation Plan & Roadmap v1.0):** Approved
+* **Stage 06 — BUILD:** Authorized / In Progress

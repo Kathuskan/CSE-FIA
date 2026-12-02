@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Profile** | Solo developer assisted by AI coding agents (`Antigravity` + `Gemini`) on **macOS MacBook Air M3** |
 | **Calendar Note** | Effort ranges are stated in **hours and 8-hour working-day equivalents**; no arbitrary calendar deadline is assumed. |
 

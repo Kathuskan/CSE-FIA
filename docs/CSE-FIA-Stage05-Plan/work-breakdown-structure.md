@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Priority Scale** | `P0` Essential for MVP · `P1` Important for MVP Quality · `P2` Useful / Deferrable · `P3` Future Enhancement (V2) |
 
 ## Complete Work Packages (`T-001` – `T-036`)

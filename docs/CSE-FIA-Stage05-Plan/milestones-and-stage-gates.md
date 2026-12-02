@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Governance Rule** | No milestone is complete merely because code is written; objective test evidence and (where required) Product Owner sign-off are mandatory. |
 
 ## Milestone Summary & Gate Criteria

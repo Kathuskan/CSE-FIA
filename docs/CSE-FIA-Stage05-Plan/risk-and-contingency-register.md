@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Governance Note** | No risk is considered eliminated simply because a mitigation is planned; each risk carries an active contingency trigger. |
 
 | Risk ID | Implementation Risk | Prob. | Impact | Preventive Mitigation | Contingency Plan (If Triggered) | Related Tasks |

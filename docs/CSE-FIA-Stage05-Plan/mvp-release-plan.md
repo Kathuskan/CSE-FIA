@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `PROPOSED` — `PENDING PRODUCT OWNER APPROVAL` |
+| **Status** | `APPROVED` |
 | **Release Scope** | **Release 1A (Batch 1 Local End-to-End MVP — `M5`)** → **Release 1B (Full 11-Stock Catalog + Lightweight Public Beta — `M7`)** |
 
 ## Batch 1 End-to-End User Capability Verification (All 9 Required Journeys)

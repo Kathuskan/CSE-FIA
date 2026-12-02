@@ -1,0 +1,13 @@
+[project]
+name = "cse-fia-backend"
+version = "0.0.0"
+description = "CSE-FIA FastAPI modular monolith and shared core package (cse_fia) — ADR-001."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cse_fia"]
