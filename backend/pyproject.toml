@@ -3,7 +3,9 @@ name = "cse-fia-backend"
 version = "0.0.0"
 description = "CSE-FIA FastAPI modular monolith and shared core package (cse_fia) — ADR-001."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "sqlalchemy>=2.0.36,<3.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
