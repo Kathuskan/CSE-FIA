@@ -28,6 +28,7 @@ class MetricCategory(StrEnum):
     VALUATION = "VALUATION"
     BANK_CORE = "BANK_CORE"
     CORPORATE_CORE = "CORPORATE_CORE"
+    SHARED_CORE = "SHARED_CORE"
     SUPPORTING_INPUT = "SUPPORTING_INPUT"
 
 
@@ -188,7 +189,7 @@ COMPANY_SEEDS: tuple[CompanySeedSpec, ...] = (
     ),
     CompanySeedSpec(
         ticker="PKME",
-        legal_name="Digital Mobility Solutions Lanka PLC",
+        legal_name="Digital Mobility Solutions Lanka PLC (PickMe)",
         sector_schema=SectorSchema.CORPORATE,
         gics_sector="Passenger Ground Transportation",
         fiscal_year_end_mmdd=FiscalYearEndMMDD.MAR_31,
@@ -248,7 +249,7 @@ CORE_19_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
         canonical_unit=NormalizedUnit.PERCENT,
         default_value_origin=DefaultValueOrigin.DERIVED,
         current_formula_version="val_dy_v1.0",
-        formula_expression="(Annual_DPS / User_Share_Price) * 100",
+        formula_expression="(COMMON_DPS / User_Share_Price) * 100",
         beginner_summary=(
             "Shows the total annual dividend declared per ordinary voting share for the "
             "latest financial year as a percentage of the share price you entered."
@@ -386,10 +387,10 @@ CORE_19_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
         ),
     ),
     MetricSeedSpec(
-        metric_code="BANK_DPS",
-        display_name="Dividend Per Share (DPS — Bank)",
-        category=MetricCategory.BANK_CORE,
-        applicable_schema=ApplicableSchema.BANK,
+        metric_code="COMMON_DPS",
+        display_name="Dividend Per Share (DPS)",
+        category=MetricCategory.SHARED_CORE,
+        applicable_schema=ApplicableSchema.BOTH,
         canonical_unit=NormalizedUnit.LKR_PER_SHARE,
         default_value_origin=DefaultValueOrigin.REPORTED,
         current_formula_version=None,
@@ -399,11 +400,11 @@ CORE_19_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
             "expressed in Sri Lankan Rupees per share."
         ),
         interpretation_guide=(
-            "Sri Lankan banks sometimes pay part of their dividend in cash and part in new "
-            "shares (scrip); check the citation excerpt for the cash vs. scrip split."
+            "Displayed as LKR 0.00 only when explicitly declared zero (otherwise Unavailable); "
+            "check citations for any cash vs. scrip split and used as Dividend Yield numerator."
         ),
     ),
-    # --- 2C. Corporate Metrics (8 — DIAL, JKH, ACL, HHL, HAYL, SINS, LIOC, PKME)
+    # --- 2C. Corporate Metrics (7 Corporate-only + shared COMMON_DPS = 8 Corporate slots)
     MetricSeedSpec(
         metric_code="CORP_REVENUE",
         display_name="Revenue",
@@ -530,24 +531,41 @@ CORE_19_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
             "to verify high ROE is driven by strong margins rather than heavy debt."
         ),
     ),
-    MetricSeedSpec(
-        metric_code="CORP_DPS",
-        display_name="Dividend Per Share (DPS — Corporate)",
-        category=MetricCategory.CORPORATE_CORE,
-        applicable_schema=ApplicableSchema.CORPORATE,
-        canonical_unit=NormalizedUnit.LKR_PER_SHARE,
-        default_value_origin=DefaultValueOrigin.REPORTED,
-        current_formula_version=None,
-        formula_expression=None,
-        beginner_summary=(
-            "Total annual dividend declared per ordinary share for the financial year, "
-            "expressed in Sri Lankan Rupees per share."
-        ),
-        interpretation_guide=(
-            "Displayed as LKR 0.00 only when the report explicitly confirms zero dividend was "
-            "declared; if undisclosed, it is marked Unavailable."
-        ),
-    ),
+)
+
+# Canonical ordered metric_code tuples for the 19-metric product catalog
+# (3 Valuation + 8 Bank + 8 Corporate = 19 slots across 18 unique MetricDefinition PKs,
+# because COMMON_DPS is shared across Bank slot #8, Corporate slot #8, and VAL_DIVIDEND_YIELD
+# per Architecture Proposal v1.1 Sections 8.6, 10.2, 10.3 & 10.4).
+VALUATION_3_METRIC_CODES: tuple[str, ...] = (
+    "VAL_PE_RATIO",
+    "VAL_PB_RATIO",
+    "VAL_DIVIDEND_YIELD",
+)
+BANK_8_METRIC_CODES: tuple[str, ...] = (
+    "BANK_NIM",
+    "BANK_COST_TO_INCOME",
+    "BANK_STAGE3_RATIO",
+    "BANK_TIER1_CAR",
+    "BANK_TOTAL_CAR",
+    "BANK_CASA_RATIO",
+    "BANK_ROE",
+    "COMMON_DPS",
+)
+CORPORATE_8_METRIC_CODES: tuple[str, ...] = (
+    "CORP_REVENUE",
+    "CORP_OPERATING_MARGIN",
+    "CORP_NET_MARGIN",
+    "CORP_DEBT_TO_EQUITY",
+    "CORP_INTEREST_COVERAGE",
+    "CORP_OCF",
+    "CORP_ROE",
+    "COMMON_DPS",
+)
+CORE_19_CATALOG_SLOTS: tuple[tuple[str, str], ...] = (
+    *(("VALUATION", code) for code in VALUATION_3_METRIC_CODES),
+    *(("BANK", code) for code in BANK_8_METRIC_CODES),
+    *(("CORPORATE", code) for code in CORPORATE_8_METRIC_CODES),
 )
 
 
@@ -557,7 +575,7 @@ CORE_19_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
 
 SUPPORTING_INPUT_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
     MetricSeedSpec(
-        metric_code="COMMON_BASIC_EPS",
+        metric_code="BASIC_EPS",
         display_name="Basic Earnings Per Share (EPS)",
         category=MetricCategory.SUPPORTING_INPUT,
         applicable_schema=ApplicableSchema.BOTH,
@@ -574,7 +592,7 @@ SUPPORTING_INPUT_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
         ),
     ),
     MetricSeedSpec(
-        metric_code="COMMON_DILUTED_EPS",
+        metric_code="DILUTED_EPS",
         display_name="Diluted Earnings Per Share",
         category=MetricCategory.SUPPORTING_INPUT,
         applicable_schema=ApplicableSchema.BOTH,
@@ -591,7 +609,7 @@ SUPPORTING_INPUT_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
         ),
     ),
     MetricSeedSpec(
-        metric_code="COMMON_NAV_PER_SHARE",
+        metric_code="NAV_PER_SHARE",
         display_name="Net Asset Value (NAV) Per Share",
         category=MetricCategory.SUPPORTING_INPUT,
         applicable_schema=ApplicableSchema.BOTH,
@@ -605,23 +623,6 @@ SUPPORTING_INPUT_METRIC_SEEDS: tuple[MetricSeedSpec, ...] = (
         ),
         interpretation_guide=(
             "Used as the verified denominator in the manual Price-to-Book (P/B) calculator."
-        ),
-    ),
-    MetricSeedSpec(
-        metric_code="COMMON_DPS",
-        display_name="Declared Annual Dividend Per Share",
-        category=MetricCategory.SUPPORTING_INPUT,
-        applicable_schema=ApplicableSchema.BOTH,
-        canonical_unit=NormalizedUnit.LKR_PER_SHARE,
-        default_value_origin=DefaultValueOrigin.REPORTED,
-        current_formula_version=None,
-        formula_expression=None,
-        beginner_summary=(
-            "Canonical declared total annual dividend per ordinary voting share across both "
-            "banks and corporate issuers."
-        ),
-        interpretation_guide=(
-            "Used as the verified numerator in the manual Dividend Yield calculator."
         ),
     ),
     MetricSeedSpec(

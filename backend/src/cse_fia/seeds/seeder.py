@@ -25,6 +25,7 @@ from cse_fia.db.session import create_write_engine, create_write_session_factory
 from cse_fia.seeds.catalog_data import (
     ALL_METRIC_SEEDS,
     COMPANY_SEEDS,
+    CORE_19_CATALOG_SLOTS,
     CORE_19_METRIC_SEEDS,
     CompanySeedSpec,
     MetricSeedSpec,
@@ -44,7 +45,8 @@ class SeedSummary:
     tooltips_inserted: int
     tooltips_updated: int
     tooltips_unchanged: int
-    core_19_metric_count: int
+    core_catalog_slot_count: int
+    core_unique_metric_count: int
     total_metric_count: int
 
 
@@ -138,8 +140,14 @@ def _upsert_metric_and_tooltip(session: Session, spec: MetricSeedSpec) -> tuple[
     return metric_state, tooltip_state
 
 
-def seed_reference_data(session: Session, *, preserve_active_flags: bool = False) -> SeedSummary:
-    """Idempotently seed ``COMPANY``, ``METRIC_DEFINITION``, and ``GLOSSARY_TOOLTIP``."""
+def seed_reference_data(session: Session, *, preserve_active_flags: bool = True) -> SeedSummary:
+    """Idempotently seed ``COMPANY``, ``METRIC_DEFINITION``, and ``GLOSSARY_TOOLTIP``.
+
+    Defaults ``preserve_active_flags=True`` so routine re-seeding heals metadata
+    and tooltips without accidentally deactivating promoted Batch 2 companies;
+    initial inserts always apply Stage 05 flags (Batch 1 ``True``, Batch 2 ``False``).
+    Pass ``preserve_active_flags=False`` to force-reset ``is_active`` to Stage 05 defaults.
+    """
     comp_counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     metric_counts = {"inserted": 0, "updated": 0, "unchanged": 0}
     tooltip_counts = {"inserted": 0, "updated": 0, "unchanged": 0}
@@ -165,12 +173,13 @@ def seed_reference_data(session: Session, *, preserve_active_flags: bool = False
         tooltips_inserted=tooltip_counts["inserted"],
         tooltips_updated=tooltip_counts["updated"],
         tooltips_unchanged=tooltip_counts["unchanged"],
-        core_19_metric_count=len(CORE_19_METRIC_SEEDS),
+        core_catalog_slot_count=len(CORE_19_CATALOG_SLOTS),
+        core_unique_metric_count=len(CORE_19_METRIC_SEEDS),
         total_metric_count=len(ALL_METRIC_SEEDS),
     )
 
 
-def seed_database_url(database_url: str, *, preserve_active_flags: bool = False) -> SeedSummary:
+def seed_database_url(database_url: str, *, preserve_active_flags: bool = True) -> SeedSummary:
     """Initialize schema (if needed) and idempotently seed a target ``DATABASE_URL``."""
     engine: Engine = create_write_engine(database_url)
     try:
