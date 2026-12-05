@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-import pypdfium2 as pdfium  # type: ignore[import-not-found]
+import pypdfium2 as pdfium
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOW_DENSITY_CHARS = 50

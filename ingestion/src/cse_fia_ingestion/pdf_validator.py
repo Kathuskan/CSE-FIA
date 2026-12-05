@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-import pypdfium2 as pdfium  # type: ignore[import-untyped]
+import pypdfium2 as pdfium
 
 SCANNED_PAGE_CHAR_THRESHOLD = 50
 HASH_CHUNK_BYTES = 1 << 20  # 1 MiB
