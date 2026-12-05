@@ -28,6 +28,7 @@ dev = [
 [tool.uv]
 package = false
 default-groups = ["dev"]
+link-mode = "copy"
 
 [tool.uv.workspace]
 members = ["backend", "ingestion", "eval"]
@@ -80,6 +81,10 @@ files = [
     "eval/src", "eval/tests",
     "scripts",
 ]
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
 
 # -----------------------------------------------------------------------------
 # pytest

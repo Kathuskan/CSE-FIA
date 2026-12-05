@@ -3,7 +3,13 @@ name = "cse-fia-ingestion"
 version = "0.0.0"
 description = "CSE-FIA offline 9-stage annual-report ingestion CLI — ADR-003, docs/04-ingestion/."
 requires-python = ">=3.12,<3.13"
-dependencies = ["cse-fia-backend"]
+dependencies = [
+    "cse-fia-backend",
+    "pypdfium2==4.30.0",
+]
+
+[project.scripts]
+cse-fia-ingest = "cse_fia_ingestion.cli:main"
 
 [tool.uv.sources]
 cse-fia-backend = { workspace = true }
