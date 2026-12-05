@@ -28,6 +28,7 @@ dev = [
 [tool.uv]
 package = false
 default-groups = ["dev"]
+link-mode = "copy"
 
 [tool.uv.workspace]
 members = ["backend", "ingestion", "eval"]

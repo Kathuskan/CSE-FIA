@@ -1,0 +1,315 @@
+"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-2 PDF ingestion (T-005).
+
+Subcommands:
+  * ``ingest``          — Ingest & validate a single official annual-report PDF.
+  * ``ingest-manifest`` — Sequentially ingest all PDFs in a JSON manifest (1 PDF at a time).
+  * ``status``          — Inspect ``ANNUAL_REPORT`` lifecycle states and open exceptions.
+
+Exit codes:
+  * ``0`` — Command succeeded (all ingested reports transitioned to ``PROCESSING``).
+  * ``2`` — One or more PDFs were rejected (duplicate SHA-256, corrupt, or encrypted).
+  * ``1`` — Invalid CLI invocation or missing file/configuration error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.engine import make_url
+
+from cse_fia.db import (
+    AnnualReport,
+    ExceptionResolutionStatus,
+    IngestionException,
+    create_write_engine,
+    create_write_session_factory,
+    init_db,
+)
+from cse_fia_ingestion.pdf_validator import SCANNED_PAGE_CHAR_THRESHOLD
+from cse_fia_ingestion.stage1_2 import (
+    IngestionError,
+    IngestionOutcome,
+    IngestionRunResult,
+    PdfIngestionRequest,
+    ingest_and_validate_pdf,
+    ingest_manifest_sequentially,
+)
+
+DEFAULT_DATABASE_URL = "sqlite:///./data/cse_fia.db"
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_REJECTED = 2
+
+
+def _ensure_sqlite_parent_dir(database_url: str) -> None:
+    url = make_url(database_url)
+    if url.get_backend_name() == "sqlite":
+        db_file = url.database or ""
+        if db_file and db_file != ":memory:" and not db_file.startswith("file:"):
+            Path(db_file).parent.mkdir(parents=True, exist_ok=True)
+
+
+def _format_run_line(res: IngestionRunResult) -> str:
+    detail = f" reason={res.failure_code}" if res.failure_code else ""
+    dup = f" dup_of={res.duplicate_of_report_id}" if res.duplicate_of_report_id else ""
+    return (
+        f"[{res.outcome.value}] report_id={res.report_id} ticker={res.ticker} "
+        f"fy={res.fiscal_year} v={res.report_version} state={res.lifecycle_state} "
+        f"pages={res.page_count} scanned_pages={res.scanned_page_count} "
+        f"sha256={res.file_sha256[:12]}{dup}{detail}"
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cse-fia-ingest",
+        description="CSE-FIA offline Stage 1-2 PDF ingestion & scan-detection CLI.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # --- Subcommand: ingest --------------------------------------------------
+    p_ingest = subparsers.add_parser(
+        "ingest", help="Ingest and validate a single annual-report PDF (Stages 1-2)."
+    )
+    p_ingest.add_argument("--ticker", required=True, help="Curated CSE ticker (e.g., COMB).")
+    p_ingest.add_argument("--fiscal-year", type=int, required=True, help="Closing fiscal year.")
+    p_ingest.add_argument(
+        "--period-end-date",
+        required=True,
+        help="Exact fiscal period close date YYYY-MM-DD (e.g., 2024-12-31 or 2025-03-31).",
+    )
+    p_ingest.add_argument("--report-title", required=True, help="Official annual report title.")
+    p_ingest.add_argument("--pdf-path", type=Path, required=True, help="Local path to PDF file.")
+    p_ingest.add_argument(
+        "--official-source-url",
+        required=True,
+        help="Public CSE or company Investor Relations source URL.",
+    )
+    p_ingest.add_argument("--report-id", default=None, help="Optional explicit report_id.")
+    p_ingest.add_argument(
+        "--publication-date",
+        default=None,
+        help="Optional publication date YYYY-MM-DD.",
+    )
+    p_ingest.add_argument(
+        "--report-version",
+        type=int,
+        default=None,
+        help="Optional explicit report_version (defaults to next sequential version).",
+    )
+    p_ingest.add_argument(
+        "--scan-threshold",
+        type=int,
+        default=SCANNED_PAGE_CHAR_THRESHOLD,
+        help=f"Extractable chars/page threshold (default: {SCANNED_PAGE_CHAR_THRESHOLD}).",
+    )
+    p_ingest.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_ingest.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+
+    # --- Subcommand: ingest-manifest -----------------------------------------
+    p_manifest = subparsers.add_parser(
+        "ingest-manifest",
+        help="Sequentially ingest all reports from a JSON manifest (1 PDF at a time).",
+    )
+    p_manifest.add_argument(
+        "--manifest",
+        type=Path,
+        required=True,
+        help="Path to T-002 sources.json or manifest.json.",
+    )
+    p_manifest.add_argument(
+        "--repo-root",
+        type=Path,
+        default=Path.cwd(),
+        help="Base directory for resolving relative local_path entries.",
+    )
+    p_manifest.add_argument(
+        "--scan-threshold",
+        type=int,
+        default=SCANNED_PAGE_CHAR_THRESHOLD,
+        help=f"Extractable chars/page threshold (default: {SCANNED_PAGE_CHAR_THRESHOLD}).",
+    )
+    p_manifest.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_manifest.add_argument(
+        "--json", action="store_true", help="Emit machine-readable JSON output."
+    )
+
+    # --- Subcommand: status --------------------------------------------------
+    p_status = subparsers.add_parser(
+        "status", help="Show ingested reports, lifecycle states, and open exceptions."
+    )
+    p_status.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_status.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+
+    return parser
+
+
+def _cmd_ingest(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    pub_date = date.fromisoformat(args.publication_date) if args.publication_date else None
+    req = PdfIngestionRequest(
+        report_id=args.report_id,
+        ticker=args.ticker,
+        fiscal_year=args.fiscal_year,
+        period_end_date=date.fromisoformat(args.period_end_date),
+        report_publication_date=pub_date,
+        report_title=args.report_title,
+        report_version=args.report_version,
+        pdf_path=args.pdf_path,
+        official_source_url=args.official_source_url,
+    )
+
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            result = ingest_and_validate_pdf(
+                session,
+                req,
+                min_chars_per_page=args.scan_threshold,
+                ensure_seeded=True,
+            )
+    finally:
+        engine.dispose()
+
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(_format_run_line(result))
+
+    return EXIT_OK if result.outcome == IngestionOutcome.PROCESSING else EXIT_REJECTED
+
+
+def _cmd_ingest_manifest(args: argparse.Namespace) -> int:
+    if not args.manifest.is_file():
+        raise FileNotFoundError(f"Manifest file not found: {args.manifest}")
+
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            results = ingest_manifest_sequentially(
+                session,
+                args.manifest,
+                repo_root=args.repo_root,
+                min_chars_per_page=args.scan_threshold,
+            )
+    finally:
+        engine.dispose()
+
+    processing_count = sum(1 for r in results if r.outcome == IngestionOutcome.PROCESSING)
+    rejected_count = len(results) - processing_count
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "total": len(results),
+            "processing": processing_count,
+            "rejected": rejected_count,
+            "results": [r.to_dict() for r in results],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for res in results:
+            print(_format_run_line(res))
+        print(
+            f"Summary: total={len(results)} processing={processing_count} rejected={rejected_count}"
+        )
+
+    return EXIT_OK if rejected_count == 0 else EXIT_REJECTED
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            reports = session.scalars(
+                select(AnnualReport).order_by(
+                    AnnualReport.ticker, AnnualReport.fiscal_year, AnnualReport.report_version
+                )
+            ).all()
+            open_counts = dict(
+                session.execute(
+                    select(IngestionException.report_id, func.count())
+                    .where(
+                        IngestionException.resolution_status == ExceptionResolutionStatus.OPEN.value
+                    )
+                    .group_by(IngestionException.report_id)
+                ).all()
+            )
+            rows = [
+                {
+                    "report_id": r.report_id,
+                    "ticker": r.ticker,
+                    "fiscal_year": r.fiscal_year,
+                    "report_version": r.report_version,
+                    "lifecycle_state": r.lifecycle_state,
+                    "open_exceptions": int(open_counts.get(r.report_id, 0)),
+                    "file_sha256": r.file_sha256,
+                }
+                for r in reports
+            ]
+    finally:
+        engine.dispose()
+
+    if args.json:
+        print(json.dumps({"reports": rows}, indent=2))
+    else:
+        for row in rows:
+            sha_short = str(row["file_sha256"] or "")[:12]
+            print(
+                f"{row['report_id']:22} ticker={row['ticker']:4} fy={row['fiscal_year']} "
+                f"v={row['report_version']} state={row['lifecycle_state']:21} "
+                f"open_exceptions={row['open_exceptions']:3} sha256={sha_short}"
+            )
+        print(f"Total reports: {len(rows)}")
+    return EXIT_OK
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if not str(args.database_url).strip():
+        parser.error("--database-url must not be empty.")
+
+    try:
+        if args.command == "ingest":
+            return _cmd_ingest(args)
+        if args.command == "ingest-manifest":
+            return _cmd_ingest_manifest(args)
+        if args.command == "status":
+            return _cmd_status(args)
+    except (FileNotFoundError, IngestionError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())
