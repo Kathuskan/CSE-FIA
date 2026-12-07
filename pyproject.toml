@@ -37,6 +37,13 @@ members = ["backend", "ingestion", "eval"]
 cse-fia-backend = { workspace = true }
 cse-fia-ingestion = { workspace = true }
 cse-fia-eval = { workspace = true }
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 # -----------------------------------------------------------------------------
 # Ruff (lint + format)
@@ -83,7 +90,7 @@ files = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2", "pypdfium2.*"]
+module = ["pypdfium2", "pypdfium2.*", "ocrmac", "ocrmac.*"]
 ignore_missing_imports = true
 
 # -----------------------------------------------------------------------------

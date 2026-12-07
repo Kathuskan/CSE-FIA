@@ -1,13 +1,15 @@
-"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-2 PDF ingestion (T-005).
+"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-4 PDF ingestion & extraction (T-005, T-006).
 
 Subcommands:
-  * ``ingest``          — Ingest & validate a single official annual-report PDF.
+  * ``ingest``          — Ingest & validate a single official annual-report PDF (Stages 1-2).
   * ``ingest-manifest`` — Sequentially ingest all PDFs in a JSON manifest (1 PDF at a time).
+  * ``extract``         — Run Stage 3-4 extraction & page mapping on one ``PROCESSING`` report.
+  * ``extract-pending`` — Sequentially extract eligible ``PROCESSING`` reports (1 PDF at a time).
   * ``status``          — Inspect ``ANNUAL_REPORT`` lifecycle states and open exceptions.
 
 Exit codes:
-  * ``0`` — Command succeeded (all ingested reports transitioned to ``PROCESSING``).
-  * ``2`` — One or more PDFs were rejected (duplicate SHA-256, corrupt, or encrypted).
+  * ``0`` — Command succeeded (no rejected reports).
+  * ``2`` — One or more PDFs were rejected (duplicate SHA-256, corrupt, encrypted, or timeout).
   * ``1`` — Invalid CLI invocation or missing file/configuration error.
 """
 
@@ -32,6 +34,7 @@ from cse_fia.db import (
     create_write_session_factory,
     init_db,
 )
+from cse_fia_ingestion.extraction_cache import DEFAULT_PARSE_CACHE_ROOT
 from cse_fia_ingestion.pdf_validator import SCANNED_PAGE_CHAR_THRESHOLD
 from cse_fia_ingestion.stage1_2 import (
     IngestionError,
@@ -40,6 +43,13 @@ from cse_fia_ingestion.stage1_2 import (
     PdfIngestionRequest,
     ingest_and_validate_pdf,
     ingest_manifest_sequentially,
+)
+from cse_fia_ingestion.stage3_4 import (
+    DEFAULT_DOCUMENT_TIMEOUT_SECONDS,
+    Stage34Outcome,
+    Stage34RunResult,
+    extract_processing_report,
+    extract_processing_reports_sequentially,
 )
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/cse_fia.db"
@@ -68,10 +78,42 @@ def _format_run_line(res: IngestionRunResult) -> str:
     )
 
 
+def _format_extract_line(res: Stage34RunResult) -> str:
+    detail = f" reason={res.failure_code}" if res.failure_code else ""
+    return (
+        f"[{res.outcome.value}] report_id={res.report_id} ticker={res.ticker} "
+        f"fy={res.fiscal_year} state={res.lifecycle_state} cache={res.cache_status} "
+        f"pages={res.page_count} prose={res.prose_segment_count} tables={res.table_count} "
+        f"fallback_tables={res.fallback_table_count} ocr_pages={res.ocr_targeted_page_count} "
+        f"elapsed={res.elapsed_seconds}s{detail}"
+    )
+
+
+def _parse_page_range_arg(raw: str | None) -> tuple[int, int] | None:
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    sep = ":" if ":" in text else ("-" if "-" in text else None)
+    if sep is None:
+        if not text.isdigit():
+            raise ValueError(f"Invalid --page-range '{raw}'; expected START:END (1-based).")
+        val = int(text)
+        if val < 1:
+            raise ValueError("--page-range values must be >= 1.")
+        return (val, val)
+    parts = text.split(sep, 1)
+    if not (parts[0].strip().isdigit() and parts[1].strip().isdigit()):
+        raise ValueError(f"Invalid --page-range '{raw}'; expected START:END (1-based).")
+    start_p, end_p = int(parts[0].strip()), int(parts[1].strip())
+    if start_p < 1 or end_p < start_p:
+        raise ValueError(f"Invalid 1-based --page-range '{raw}'; require 1 <= START <= END.")
+    return (start_p, end_p)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cse-fia-ingest",
-        description="CSE-FIA offline Stage 1-2 PDF ingestion & scan-detection CLI.",
+        description="CSE-FIA offline Stage 1-4 PDF ingestion, extraction & page-mapping CLI.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -149,6 +191,89 @@ def _build_parser() -> argparse.ArgumentParser:
     p_manifest.add_argument(
         "--json", action="store_true", help="Emit machine-readable JSON output."
     )
+
+    # --- Subcommand: extract -------------------------------------------------
+    p_extract = subparsers.add_parser(
+        "extract",
+        help="Run Stage 3-4 Docling + pdfplumber extraction & page mapping on one report.",
+    )
+    p_extract.add_argument(
+        "--report-id",
+        required=True,
+        help="Target AnnualReport.report_id in lifecycle_state='PROCESSING'.",
+    )
+    p_extract.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_PARSE_CACHE_ROOT,
+        help=f"Parsed-document cache root (default: {DEFAULT_PARSE_CACHE_ROOT}).",
+    )
+    p_extract.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=DEFAULT_DOCUMENT_TIMEOUT_SECONDS,
+        help=(
+            f"Per-PDF extraction timeout in seconds (default: {DEFAULT_DOCUMENT_TIMEOUT_SECONDS})."
+        ),
+    )
+    p_extract.add_argument(
+        "--page-range",
+        default=None,
+        help="Optional 1-based inclusive START:END page window (e.g., 1:20).",
+    )
+    p_extract.add_argument(
+        "--force",
+        action="store_true",
+        help="Bypass existing cached artifact and force fresh re-extraction.",
+    )
+    p_extract.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_extract.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+
+    # --- Subcommand: extract-pending -----------------------------------------
+    p_pending = subparsers.add_parser(
+        "extract-pending",
+        help="Sequentially run Stage 3-4 extraction on PROCESSING reports (1 PDF at a time).",
+    )
+    p_pending.add_argument(
+        "--ticker",
+        default=None,
+        help="Optional ticker filter (e.g., ACL, COMB).",
+    )
+    p_pending.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional maximum number of PROCESSING reports to extract in this run.",
+    )
+    p_pending.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_PARSE_CACHE_ROOT,
+        help=f"Parsed-document cache root (default: {DEFAULT_PARSE_CACHE_ROOT}).",
+    )
+    p_pending.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=DEFAULT_DOCUMENT_TIMEOUT_SECONDS,
+        help=(
+            f"Per-PDF extraction timeout in seconds (default: {DEFAULT_DOCUMENT_TIMEOUT_SECONDS})."
+        ),
+    )
+    p_pending.add_argument(
+        "--force",
+        action="store_true",
+        help="Bypass existing cached artifacts and force fresh re-extraction.",
+    )
+    p_pending.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_pending.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
 
     # --- Subcommand: status --------------------------------------------------
     p_status = subparsers.add_parser(
@@ -241,6 +366,74 @@ def _cmd_ingest_manifest(args: argparse.Namespace) -> int:
     return EXIT_OK if rejected_count == 0 else EXIT_REJECTED
 
 
+def _cmd_extract(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    page_range = _parse_page_range_arg(args.page_range)
+
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            result = extract_processing_report(
+                session,
+                args.report_id,
+                cache_root=args.cache_dir,
+                timeout_seconds=args.timeout_seconds,
+                force_reextract=bool(args.force),
+                page_range=page_range,
+            )
+    finally:
+        engine.dispose()
+
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(_format_extract_line(result))
+
+    return EXIT_REJECTED if result.outcome == Stage34Outcome.REJECTED else EXIT_OK
+
+
+def _cmd_extract_pending(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            results = extract_processing_reports_sequentially(
+                session,
+                ticker=args.ticker,
+                limit=args.limit,
+                cache_root=args.cache_dir,
+                timeout_seconds=args.timeout_seconds,
+                force_reextract=bool(args.force),
+            )
+    finally:
+        engine.dispose()
+
+    rejected_count = sum(1 for r in results if r.outcome == Stage34Outcome.REJECTED)
+    extracted_count = len(results) - rejected_count
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "total": len(results),
+            "succeeded": extracted_count,
+            "rejected": rejected_count,
+            "results": [r.to_dict() for r in results],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for res in results:
+            print(_format_extract_line(res))
+        print(
+            f"Summary: total={len(results)} succeeded={extracted_count} rejected={rejected_count}"
+        )
+
+    return EXIT_OK if rejected_count == 0 else EXIT_REJECTED
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     _ensure_sqlite_parent_dir(args.database_url)
     engine = create_write_engine(args.database_url)
@@ -302,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_ingest(args)
         if args.command == "ingest-manifest":
             return _cmd_ingest_manifest(args)
+        if args.command == "extract":
+            return _cmd_extract(args)
+        if args.command == "extract-pending":
+            return _cmd_extract_pending(args)
         if args.command == "status":
             return _cmd_status(args)
     except (FileNotFoundError, IngestionError, ValueError) as exc:
