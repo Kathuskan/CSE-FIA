@@ -4,10 +4,10 @@
 | :--- | :--- |
 | **Product Name** | CSE Financial Intelligence Agent (CSE-FIA) |
 | **Stage** | Stage 05 — PLAN |
-| **Version** | v1.0 (Approved by Product Owner) |
-| **Date** | December 1, 2026 |
+| **Version** | v1.1 (Updated 2026-12-08 — `T-006` Closed; `M0` Complete, `M1` In Progress `4/8`) |
+| **Date** | December 1, 2026 (Last Reconciled: December 8, 2026 at `main` `32c3be3dba6cc255fa5bb7d8eb21d59962680ecc`) |
 | **Authoritative Sources** | Approved PRD v1.1, Approved Architecture v1.1 (ADR-001–010), Approved Stage 04 Documentation Baseline |
-| **Status** | `APPROVED` (Stage 06 — BUILD Authorized) |
+| **Status** | `APPROVED` (Stage 06 — BUILD Active: `T-001`–`T-006` Merged & Accepted; `T-007` Awaiting Separate PO Authorization) |
 
 ## Planning Package Index
 

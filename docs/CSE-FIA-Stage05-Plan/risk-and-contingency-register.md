@@ -2,7 +2,8 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `APPROVED` |
+| **Status** | `APPROVED` (Active Stage 06 Risk & Review Findings Register) |
+| **Version** | v1.1 (Updated 2026-12-08 — `T-006` Review Findings `M-01`, `L-01`–`L-03` Recorded) |
 | **Governance Note** | No risk is considered eliminated simply because a mitigation is planned; each risk carries an active contingency trigger. |
 
 | Risk ID | Implementation Risk | Prob. | Impact | Preventive Mitigation | Contingency Plan (If Triggered) | Related Tasks |
@@ -19,3 +20,16 @@
 | **IR-10** | **Integration complexity** across LangGraph, FastAPI, Qdrant, and React delays end-to-end delivery. | Medium | Medium | Keep LangGraph thin over pure Python services; ship Layers 1–2 API (`M2`) and frontend shell (`T-024`) independently of AI chat. | Freeze non-essential UI polish (`P2`) until Batch 1 E2E (`M5`) passes all 9 user journeys. | `T-014`, `T-020`, `T-028` |
 | **IR-11** | **Solo-developer capacity & verification fatigue** across 18+ PDFs. | High | High | Strict Batch 1 (6 stocks) before Batch 2 (5 stocks) gate; automated verification sheet cuts review to ~5–10 min/report. | Pause Batch 2 (`T-029`) and launch Batch 1 local/beta first if solo bandwidth tightens. | `T-010`, `T-029` |
 | **IR-12** | **Cloud LLM API outage or public beta traffic spike** drains budget. | Medium | Medium | Circuit breaker, IP rate limiting (`SlowAPI`), hard monthly billing cap, and zero-LLM isolation for Layers 1–2. | Gracefully degrade `/analyst/query` (`503`) while keeping Directory, Financial Snapshots, Valuation, and Peer Compare 100% online. | `T-018`, `T-027`, `T-031` |
+
+---
+
+## Stage 06 Technical Review Findings & Downstream Controls (`T-006` Closure — PR #6)
+
+Recorded upon formal closure of `T-006` (PR [#6](https://github.com/Kathuskan/CSE-FIA/pull/6), merge commit `32c3be3dba6cc255fa5bb7d8eb21d59962680ecc`):
+
+| Finding ID | Severity | Related Risk / Rule | Technical Finding | Required Downstream / Operational Control | Target Task |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **M-01** | **Medium** | `IR-01`, `IR-03`, `DI-008` | **Multi-number collapsed cells in dense multi-column tables:** `score_table_structure` caps the `COLLAPSED_NUMERIC_COLUMNS` penalty at `-0.4500`, leaving otherwise dense multi-column tables (e.g., `ACL_AR_2024_25` PDF p.`126` Statement of Financial Position bottom summary rows containing `'5,394,658 7,261,728'`) at `confidence = 0.5500` (with `issues=['COLLAPSED_NUMERIC_COLUMNS(...)']` recorded in `document.json`, but not `< 0.5500` `[TABLE_AMBIGUOUS]`). | **Mandatory `T-007` guardrail:** Stage 5 financial cell normalization **must** detect and flag any multi-number cell string into `INGESTION_EXCEPTION` for verification, and **must never** silently regex-extract only the first number. | `T-007`, `T-008` |
+| **L-01** | **Low** | `IR-08`, `AR-09` | **Native parser timeout daemon-thread limitation:** `_run_with_wall_timeout` uses a `daemon=True` worker thread so single-PDF CLI timeouts exit immediately (`3.62s` verified, no `ThreadPoolExecutor` `atexit` hang). However, Python cannot forcibly terminate an in-process C++/PyTorch thread if `extract-pending` continues to another PDF within the same OS process after a timeout. | Pre-cache Docling layout and TableFormer weights (`~505 MiB`) once before batch runs so network downloads do not consume the `900s` per-PDF timeout, and run `cse-fia-ingest extract` per report (or `extract-pending --limit 1`) if isolating oversized/untrusted PDFs. | `T-010`, `T-029` |
+| **L-02** | **Low** | `IR-01`, `AR-09` | **Cache-sharing consideration with custom `--report-id` overrides:** `data/cache/parsed/<file_sha256>/document.json` persists the `report_id` of the initial parse, and `_reconcile_artifact_exceptions` references `artifact.report_id` on `CACHE_HIT`. Within a single DB `file_sha256` is `UNIQUE`, and default `<TICKER>_AR_<YEAR>_V1` IDs are deterministic. | Use canonical deterministic `report_id` values across environments; do not share a `data/cache/parsed/` directory across separate databases that assign different custom `--report-id` overrides to the identical PDF SHA-256. | `T-010`, `T-029` |
+| **L-03** | **Low** | `IR-02`, `DI-007` | **Page-label margin-band limitation:** `page_mapper.py` scans the outer `8%` top/bottom margin bands (`_MARGIN_BAND_FRACTION = 0.08`) plus structured PDF `/PageLabels` catalog trees (`0` issues across all `210` pages of `ACL_AR_2024_25`). If a report places printed page numbers deeper than `8%` from the page edge without `/PageLabels`, pages fail closed to `UNNUMBERED` (`None`) rather than guessing. | Audit printed-page mapping coverage across the remaining Batch 1 bank and conglomerate templates (`COMB`, `HNB`, `SAMP`, `JKH`, `DIAL`) during Batch 1 ingestion execution. | `T-010` |
