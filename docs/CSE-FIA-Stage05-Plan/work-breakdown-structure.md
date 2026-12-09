@@ -2,7 +2,8 @@
 
 | Metadata | Value |
 | :--- | :--- |
-| **Status** | `APPROVED` |
+| **Status** | `APPROVED` (Stage 06 Execution Tracking Active — `T-001`–`T-006` Merged) |
+| **Version** | v1.1 (Updated 2026-12-08 — `T-006` Closure Recorded) |
 | **Priority Scale** | `P0` Essential for MVP · `P1` Important for MVP Quality · `P2` Useful / Deferrable · `P3` Future Enhancement (V2) |
 
 ## Complete Work Packages (`T-001` – `T-036`)
@@ -51,3 +52,33 @@
 * **`P1` (MVP Quality, Reranker Gate, Batch 2 & Beta — 5 Tasks):** `T-023`, `T-029`, `T-030`, `T-031`, `T-032`
 * **`P2` (Useful / Deferrable — 1 Task):** `T-033`
 * **`P3` (Deferred to V2 — 3 Tasks):** `T-034`, `T-035`, `T-036`
+
+---
+
+## Stage 06 Execution & Task Closure Ledger
+
+| Task ID | Milestone | Execution Status | PR | Merge Commit (`main`) | Verification & Acceptance Summary |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **T-001** | `M0` | **COMPLETE / MERGED / ACCEPTED** | [#1](https://github.com/Kathuskan/CSE-FIA/pull/1) | `cea3c2690f6aaf7dc4cd1964f0b09270e606f986` | Monorepo (`backend/`, `ingestion/`, `eval/`, `frontend/`), locked Python 3.12 & Node 20 toolchains, repo safety check, Ruff, strict MyPy, Pytest, ESLint/Prettier/TSC, and Ubuntu CI verified. |
+| **T-002** | `M0` | **COMPLETE / MERGED / ACCEPTED** | [#2](https://github.com/Kathuskan/CSE-FIA/pull/2) | `1640a8dc80d3a6a758b406aa4a44b36d5f2f12df` | `18/18` Batch 1 official annual reports (`COMB`, `HNB`, `SAMP`, `JKH`, `DIAL`, `ACL`) validated (`7,692` pages, `0` duplicates, `0` missing years, `100%` SHA-256 & official CSE/IR URLs recorded in `docs/acquisition/T-002-batch1/`). |
+| **T-003** | `M1` | **COMPLETE / MERGED / ACCEPTED** | [#3](https://github.com/Kathuskan/CSE-FIA/pull/3) | `4c47a678f37e207b92c170dac6e68498186cdc74` | All 10 SQLAlchemy 2.0 relational models implemented with exact `Decimal` adapters (`0` `FLOAT` columns), single-authoritative partial unique indexes, and read-only session factory. |
+| **T-004** | `M1` | **COMPLETE / MERGED / ACCEPTED** | [#4](https://github.com/Kathuskan/CSE-FIA/pull/4) | `04a5f9a5e39baccadb66ad86cddd56b14a9907b9` | Seeded 11 curated companies (Batch 1 active, Batch 2 inactive), 19 canonical metric definitions (`formula_version`), `100%` beginner glossary tooltips, and curated starter prompts. |
+| **T-005** | `M1` | **COMPLETE / MERGED / ACCEPTED** | [#5](https://github.com/Kathuskan/CSE-FIA/pull/5) | `d558a663338c76f759f334b37faa336129bde0ed` | Stage 1–2 offline CLI (`ingest`, `ingest-manifest`, `status`), streaming SHA-256 deduplication, PDF validity/encryption checks, `< 50` chars/page `SCANNED_PAGE` detection, and `STAGED → PROCESSING \| REJECTED` lifecycle enforcement. |
+| **T-006** | `M1` | **COMPLETE / MERGED / ACCEPTED** | [#6](https://github.com/Kathuskan/CSE-FIA/pull/6) | `32c3be3dba6cc255fa5bb7d8eb21d59962680ecc` | Stage 3–4 offline CLI (`extract`, `extract-pending`), sequential Docling parser (`900s` timeout), deterministic versioned cache, targeted `ocrmac` Vision → `RapidOCR`/ONNX OCR on `SCANNED_PAGE` indices, 1-based ↔ printed Arabic/Roman page mapper, `Decimal` table confidence & `pdfplumber` surgical fallback; `35/35` tests, CI + GitGuardian, and live `ACL_AR_2024_25` M3 verification passed. |
+| **T-007**–**T-010** | `M1` | **NOT STARTED** *(Awaiting separate PO authorization)* | — | — | Required remaining Phase 1 / `M1` tasks before `M1` can be closed (see [milestones-and-stage-gates.md](milestones-and-stage-gates.md)). |
+
+### Formal `T-006` Closure Record (2026-12-08)
+
+* **Closure Status:** **`COMPLETE / MERGED / ACCEPTED`** (Product Owner approved and merged PR #6).
+* **Pull Request:** https://github.com/Kathuskan/CSE-FIA/pull/6 (Feature branch head SHA: `66a6665c1db7c3a6639e8b11ccec0de6d0b2e0b6`).
+* **Merge Commit & Updated `main` Baseline SHA:** `32c3be3dba6cc255fa5bb7d8eb21d59962680ecc`.
+* **Automated Quality & Security Gates:**
+  * GitHub Actions `CI` (`ubuntu-latest`, run `47905400502`): **PASSED** (repo safety scan across `131` files, `uv sync --all-packages --frozen`, Ruff lint/format, strict MyPy, Pytest, frontend ESLint/Prettier/TypeScript).
+  * GitGuardian Security Checks (`146928474298`): **PASSED** (`0` secrets or restricted-file leaks).
+  * Local macOS M3 full test suite (`./scripts/check.sh` + `mypy --platform linux`): **`35 / 35` Pytest tests passed** (including `11` Stage 3–4 unit, CLI, cache, OCR, page-mapper, timeout, and table-fallback regression tests).
+* **Live Batch 1 Sample & M3 Resource Evidence (`ACL_AR_2024_25` — 210 pages, SHA-256 `8770e625...`):**
+  * Executed strictly offline (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`) against an isolated test database and cache under the approved `900s` per-PDF timeout.
+  * Completed all `210` pages in **`151.004s`** (`2m 31s`), **`3.69 GiB` max RSS**, **`4.53 GiB` peak memory footprint**, and **`0` swaps** on MacBook Air M3; repeat `extract-pending --ticker ACL` hit deterministic cache (`CACHE_HIT`) in **`0.015s`**.
+  * Extracted `2,412` prose segments, `165` tables (preserving full `24×6` P&L, `20×6` OCI, `45×6` Statement of Financial Position, `36×11` & `19×8` Statements of Changes in Equity, `33×6` Cash Flows, `9×2` Useful Lives schedule, `17×7` Investment in Subsidiaries, and `41×11` Ten-Year Summary while rejecting `0` false prose tables on 2-column Accounting Policies p.`140`), `5 / 5` targeted `OCRMAC_VISION` OCR pages (`2, 106, 206, 208, 210` only), and `0` page-mapping issues (`I`–`II` Roman front matter + `1`–`208` Arabic body).
+  * Active-inference subprocess timeout verification exited cleanly with exit code `2` in `3.62s` (`PROCESSING → REJECTED`, `0` partial cache remnants).
+* **Recorded `T-006` Review Findings & Downstream Hand-off Controls:** Tracked in [risk-and-contingency-register.md](risk-and-contingency-register.md) (`M-01`, `L-01`, `L-02`, `L-03`).
