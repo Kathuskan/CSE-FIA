@@ -1,8 +1,8 @@
-# CSE-FIA Offline Ingestion & Extraction CLI (`cse-fia-ingest`)
+# CSE-FIA Offline Ingestion, Extraction & Normalization CLI (`cse-fia-ingest`)
 
-Offline, sequential annual-report ingestion and extraction CLI engineered for **macOS MacBook Air M3** unified-memory constraints (`ADR-003`, `AR-09`, `DI-007`, `DI-008`).
+Offline, sequential annual-report ingestion, extraction, and CSE financial normalization CLI engineered for **macOS MacBook Air M3** unified-memory constraints (`ADR-002`, `ADR-003`, `AR-09`, `DI-001`–`DI-009`).
 
-## Implemented Pipeline Stages (`T-005` & `T-006`)
+## Implemented Pipeline Stages (`T-005`, `T-006` & `T-007`)
 
 | Stage | Module | Behavior |
 | :--- | :--- | :--- |
@@ -10,12 +10,15 @@ Offline, sequential annual-report ingestion and extraction CLI engineered for **
 | **Stage 2 — Validation & Scan Detection** | `pdf_validator.py`, `stage1_2.py` | PDF magic-header, page-tree, and password-encryption checks; flags `< 50` extractable chars/page as `SCANNED_PAGE` in `INGESTION_EXCEPTION`; transitions `STAGED → PROCESSING \| REJECTED`. |
 | **Stage 3 — Primary Extraction, Targeted OCR & Page Mapper** | `page_mapper.py`, `ocr_engine.py`, `stage3_4.py` | Sequential 1-PDF-at-a-time Docling extraction (`900s` per-PDF timeout, global OCR disabled), targeted OCR strictly on `T-005` `SCANNED_PAGE` pages (`ocrmac` macOS Vision primary → `RapidOCR`/ONNX fallback), and 1-based physical `pdf_page_index` ↔ `printed_page_label` mapping (Arabic, Roman front matter, unnumbered cover/dividers, non-guessed ambiguities & discontinuities). |
 | **Stage 4 — Table Confidence & `pdfplumber` Fallback** | `table_fallback.py`, `extraction_cache.py`, `stage3_4.py` | Exact `Decimal` structural table confidence scoring, selective `pdfplumber` surgical fallback on low-confidence or missed financial-statement grids, `INGESTION_EXCEPTION` logging for ambiguous/unreadable tables, and atomic `data/cache/parsed/<file_sha256>/` persistence. |
+| **Stage 5 — CSE Normalization & Restatement Resolver** | `cell_normalizer.py`, `header_and_unit_parser.py`, `metric_mapper.py`, `restatement_resolver.py`, `stage5.py` | Applies `DI-001`–`DI-009` and `DEC-009`–`DEC-012` (`G.1`–`G.4`): `Group` vs. `Company`/`Bank` scope separation, exact `Decimal` unit scaling (`LKR`/`LKR_000`/`LKR_MN` → `LKR_MN`), verbatim accounting sign preservation (`(x)` → negative `Decimal`), `M-01` multi-number cell rejection into `INGESTION_EXCEPTION`, non-destructive comparative restatement lineage with two-mode authority promotion, explicit `UNAVAILABLE` fact persistence, and `PROCESSING → EXTRACTED` transition. |
 
-## Approved Stage 3–4 Configuration (`T-006`)
+## Approved Stage 3–5 Configuration & Safeguards (`T-006` & `T-007`)
 
 * **Per-PDF Timeout:** `900` seconds (`15` minutes); timeouts or unrecoverable parser errors purge partial cache output, log `PARSER_ERROR` in `INGESTION_EXCEPTION`, and transition `PROCESSING → REJECTED`.
 * **OCR Routing:** Runs **exclusively** on 1-based pages recorded as `SCANNED_PAGE` by `T-005`; uses `ocrmac` (`Vision.framework`) first on macOS and falls back to `RapidOCR` (`onnxruntime`).
 * **Deterministic Cache:** Stored under git-ignored `data/cache/parsed/<file_sha256>/` (`manifest.json`, `document.json`, `document.md`) with pinned package versions (`docling`, `docling-core`, `pdfplumber`, `pypdfium2`, `rapidocr`, `onnxruntime`, `ocrmac`), canonical config fingerprint, and SHA-256 artifact digest verification.
+* **Zero Guessing & `M-01` Multi-Number Guard (`T-007`):** Collapsed multi-number cells (e.g., `"5,394,658 7,261,728"`), malformed numeric cells, ambiguous column scopes, conflicting unit scales, and ambiguous printed page labels never produce guessed `FINANCIAL_FACT` rows; they create `OPEN` `INGESTION_EXCEPTION` records with raw text and 1-based page provenance.
+* **Non-Destructive Restatement Lineage (`DI-004`, `G.1`, `G.4`):** Prior `FINANCIAL_FACT` rows are never overwritten or deleted. Comparative restatements insert new `RESTATED` rows with `supersedes_fact_id` set, promoting `is_authoritative = true` immediately for unpublished superseded reports and deferring authority promotion until Stage 9 when the superseded report is already `PUBLISHED`, while respecting a `0.5 LKR_MN` display-rounding tolerance across different printed scales unless explicitly marked `Restated` / `Reclassified`.
 
 ## CLI Subcommands
 
@@ -48,12 +51,23 @@ uv run cse-fia-ingest extract-pending \
   --limit 1 \
   --json
 
-# 5. Inspect report lifecycle states and open INGESTION_EXCEPTION counts
+# 5. Stage 5: Normalize extracted financial tables & resolve restatements for one report
+uv run cse-fia-ingest normalize \
+  --report-id ACL_AR_2025_V1 \
+  --cache-dir data/cache/parsed \
+  --json
+
+# 6. Stage 5: Sequentially normalize all eligible PROCESSING reports chronologically
+uv run cse-fia-ingest normalize-pending \
+  --ticker ACL \
+  --json
+
+# 7. Inspect report lifecycle states and open INGESTION_EXCEPTION counts
 uv run cse-fia-ingest status --json
 ```
 
 ## Exit Codes
 
-* `0` — All processed reports succeeded (`PROCESSING` in Stages 1–2; `EXTRACTED_TO_CACHE` / `CACHE_HIT` in Stages 3–4).
+* `0` — All processed reports succeeded (`PROCESSING` in Stages 1–2; `EXTRACTED_TO_CACHE` / `CACHE_HIT` in Stages 3–4; `NORMALIZED` / `EXTRACTED` in Stage 5).
 * `2` — One or more reports transitioned to `REJECTED` (duplicate SHA-256, corrupt/encrypted PDF, timeout, or unrecoverable extraction failure).
 * `1` — Invalid CLI flags, illegal lifecycle state transition, or missing configuration/file error.

@@ -3,7 +3,7 @@
 | Document Metadata | Value |
 | :--- | :--- |
 | **Document Status** | `APPROVED` (Consolidated Audit Trail) |
-| **Version** | v1.0 |
+| **Version** | v1.1 (Updated 2026-12-09 — `T-007` Normalization & Restatement Decisions Recorded) |
 | **Authoritative Source** | Approved PRD v1.1, Approved Technical Architecture Proposal v1.1 |
 
 ## Confirmed Product & Architecture Decisions
@@ -19,3 +19,7 @@
 | **DEC-007** | Language & Beta | English-only V1 (V2 language decided later); validate locally on Batch 1 then deploy as lightweight, login-free, IP rate-limited public beta. | `APPROVED` |
 | **DEC-008** | Quality Targets | All Deliverable E / Section 15.1 numeric exit thresholds approved (including 100% human-verified published core metrics). | `APPROVED` |
 | **ADR-001–010** | Architecture | Approved v1.1 stack: FastAPI monolith, SQLite/SQLAlchemy exact Decimal, Docling+pdfplumber, Qdrant staging/prod hybrid search, benchmark-gated ONNX Cross-Encoder, Thin LangGraph DAG, Swappable Ollama/Cloud LLM, React+Vite+TS+Tailwind, Local-First → Public Beta, RAGAS+MLflow. | `APPROVED` *(Cloud LLM vendor & `OQ-008` pending)* |
+| **DEC-009** (`T-007` `G.1`) | Restatement Authority | Two-mode restatement authority promotion (`DI-004`): promote `is_authoritative = true` immediately during Stage 5 when the superseded report is not yet `PUBLISHED`; if the superseded report is already `PUBLISHED`, insert the `RESTATED` fact with `supersedes_fact_id` set and `is_authoritative = false`, deferring authority promotion until the Stage 9 atomic release commit. | `APPROVED` (2026-12-09) |
+| **DEC-010** (`T-007` `G.2`) | Sign Preservation | Preserve numeric signs verbatim as printed (`DI-003`): accounting parentheses `(x)` persist as negative `Decimal` (`NEGATIVE_PARENTHESES`) and positive figures persist as positive (`POSITIVE`), retaining `sign_representation` for downstream Stage 6 validation and `T-011` calculation interpretation. | `APPROVED` (2026-12-09) |
+| **DEC-011** (`T-007` `G.3`) | Multi-Line Totals | Populate multi-line component metrics (e.g., `CORP_TOTAL_DEBT`, `BANK_CASA_DEPOSITS`, `CORP_CAPEX`) as `REPORTED` in `T-007` strictly when a single disclosed total row exists in the report; never silently sum component rows during Stage 5 normalization. | `APPROVED` (2026-12-09) |
+| **DEC-012** (`T-007` `G.4`) | Comparative Rounding | Apply a `0.5 LKR_MN` (i.e., `<= 0.5` unit of least precision of the coarser printed scale) comparative display-rounding tolerance when comparing an earlier `LKR_000`/`LKR` figure against a newer `LKR_MN` comparative column so unit-presentation changes do not trigger false `RESTATED` badges; this `0.5 LKR_MN` tolerance is disabled whenever figures are explicitly labelled `Restated`, `Reclassified`, or `Adjusted`. | `APPROVED` (2026-12-09) |
