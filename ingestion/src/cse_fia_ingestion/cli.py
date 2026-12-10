@@ -1,11 +1,13 @@
-"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-4 PDF ingestion & extraction (T-005, T-006).
+"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-5 ingestion & normalization (T-005..T-007).
 
 Subcommands:
-  * ``ingest``          — Ingest & validate a single official annual-report PDF (Stages 1-2).
-  * ``ingest-manifest`` — Sequentially ingest all PDFs in a JSON manifest (1 PDF at a time).
-  * ``extract``         — Run Stage 3-4 extraction & page mapping on one ``PROCESSING`` report.
-  * ``extract-pending`` — Sequentially extract eligible ``PROCESSING`` reports (1 PDF at a time).
-  * ``status``          — Inspect ``ANNUAL_REPORT`` lifecycle states and open exceptions.
+  * ``ingest``            — Ingest & validate a single official annual-report PDF (Stages 1-2).
+  * ``ingest-manifest``   — Sequentially ingest all PDFs in a JSON manifest (1 PDF at a time).
+  * ``extract``           — Run Stage 3-4 extraction & page mapping on one ``PROCESSING`` report.
+  * ``extract-pending``   — Sequentially extract eligible ``PROCESSING`` reports (1 PDF at a time).
+  * ``normalize``         — Run Stage 5 CSE normalization & restatement resolution on one report.
+  * ``normalize-pending`` — Sequentially normalize eligible ``PROCESSING`` reports chronologically.
+  * ``status``            — Inspect ``ANNUAL_REPORT`` lifecycle states and open exceptions.
 
 Exit codes:
   * ``0`` — Command succeeded (no rejected reports).
@@ -51,6 +53,11 @@ from cse_fia_ingestion.stage3_4 import (
     extract_processing_report,
     extract_processing_reports_sequentially,
 )
+from cse_fia_ingestion.stage5 import (
+    Stage5RunResult,
+    normalize_extracted_report,
+    normalize_pending_reports_sequentially,
+)
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/cse_fia.db"
 
@@ -89,6 +96,19 @@ def _format_extract_line(res: Stage34RunResult) -> str:
     )
 
 
+def _format_normalize_line(res: Stage5RunResult) -> str:
+    return (
+        f"[{res.outcome.value}] report_id={res.report_id} ticker={res.ticker} "
+        f"fy={res.fiscal_year} state={res.lifecycle_state} "
+        f"reported={res.reported_facts_inserted} comp_orig={res.comparative_originals_inserted} "
+        f"restated_promoted={res.restated_facts_promoted} "
+        f"restated_deferred={res.restated_facts_deferred} "
+        f"parity_skipped={res.comparative_parity_skipped} "
+        f"unavailable={res.unavailable_facts_inserted} "
+        f"exceptions={len(res.new_exception_ids)} elapsed={res.elapsed_seconds}s"
+    )
+
+
 def _parse_page_range_arg(raw: str | None) -> tuple[int, int] | None:
     if raw is None or not raw.strip():
         return None
@@ -113,7 +133,9 @@ def _parse_page_range_arg(raw: str | None) -> tuple[int, int] | None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cse-fia-ingest",
-        description="CSE-FIA offline Stage 1-4 PDF ingestion, extraction & page-mapping CLI.",
+        description=(
+            "CSE-FIA offline Stage 1-5 PDF ingestion, extraction, page-mapping & normalization CLI."
+        ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -275,6 +297,73 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_pending.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
 
+    # --- Subcommand: normalize -----------------------------------------------
+    p_norm = subparsers.add_parser(
+        "normalize",
+        help="Run Stage 5 CSE financial normalization & restatement resolution on one report.",
+    )
+    p_norm.add_argument(
+        "--report-id",
+        required=True,
+        help=(
+            "Target AnnualReport.report_id in lifecycle_state='PROCESSING' "
+            "(or 'EXTRACTED' with --force)."
+        ),
+    )
+    p_norm.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_PARSE_CACHE_ROOT,
+        help=f"Parsed-document cache root (default: {DEFAULT_PARSE_CACHE_ROOT}).",
+    )
+    p_norm.add_argument(
+        "--force",
+        action="store_true",
+        help="Safely re-normalize an unpublished EXTRACTED report.",
+    )
+    p_norm.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_norm.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+
+    # --- Subcommand: normalize-pending ---------------------------------------
+    p_norm_pending = subparsers.add_parser(
+        "normalize-pending",
+        help="Sequentially run Stage 5 normalization on PROCESSING reports chronologically.",
+    )
+    p_norm_pending.add_argument(
+        "--ticker",
+        default=None,
+        help="Optional ticker filter (e.g., ACL, COMB).",
+    )
+    p_norm_pending.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional maximum number of reports to normalize in this run.",
+    )
+    p_norm_pending.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_PARSE_CACHE_ROOT,
+        help=f"Parsed-document cache root (default: {DEFAULT_PARSE_CACHE_ROOT}).",
+    )
+    p_norm_pending.add_argument(
+        "--force",
+        action="store_true",
+        help="Include unpublished EXTRACTED reports for re-normalization.",
+    )
+    p_norm_pending.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_norm_pending.add_argument(
+        "--json", action="store_true", help="Emit machine-readable JSON output."
+    )
+
     # --- Subcommand: status --------------------------------------------------
     p_status = subparsers.add_parser(
         "status", help="Show ingested reports, lifecycle states, and open exceptions."
@@ -434,6 +523,60 @@ def _cmd_extract_pending(args: argparse.Namespace) -> int:
     return EXIT_OK if rejected_count == 0 else EXIT_REJECTED
 
 
+def _cmd_normalize(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            result = normalize_extracted_report(
+                session,
+                args.report_id,
+                cache_root=args.cache_dir,
+                force_renormalize=bool(args.force),
+            )
+    finally:
+        engine.dispose()
+
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(_format_normalize_line(result))
+    return EXIT_OK
+
+
+def _cmd_normalize_pending(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            results = normalize_pending_reports_sequentially(
+                session,
+                ticker=args.ticker,
+                limit=args.limit,
+                cache_root=args.cache_dir,
+                force_renormalize=bool(args.force),
+            )
+    finally:
+        engine.dispose()
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "total": len(results),
+            "normalized": len(results),
+            "results": [r.to_dict() for r in results],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for res in results:
+            print(_format_normalize_line(res))
+        print(f"Summary: total={len(results)} normalized={len(results)}")
+    return EXIT_OK
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     _ensure_sqlite_parent_dir(args.database_url)
     engine = create_write_engine(args.database_url)
@@ -499,6 +642,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_extract(args)
         if args.command == "extract-pending":
             return _cmd_extract_pending(args)
+        if args.command == "normalize":
+            return _cmd_normalize(args)
+        if args.command == "normalize-pending":
+            return _cmd_normalize_pending(args)
         if args.command == "status":
             return _cmd_status(args)
     except (FileNotFoundError, IngestionError, ValueError) as exc:
