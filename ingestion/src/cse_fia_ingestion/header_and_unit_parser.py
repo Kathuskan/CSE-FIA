@@ -89,15 +89,135 @@ _COMPANY_SCOPE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Exclude phrases like "Central Bank", "Bank overdrafts", "Company registration"
+# Exclude phrases like "Central Bank", "Bank overdrafts", "Company registration", statutory
+# Sri Lankan bank names ("Bank of Ceylon", "Bank of Sri Lanka"), and corporate legal entity
+# names ending in PLC / LIMITED / LTD (FINAL-AUDIT-03 & NEW-DEFECT-03: including intermediate
+# corporate descriptors like "MERCHANT BANK OF SRI LANKA & FINANCE PLC",
+# "ABC GROUP HOLDINGS PLC", and "CEYLON COMPANY HOLDINGS PLC").
+_LEGAL_ENTITY_STOPWORDS_PAT = (
+    r"statements?|balance|sheets?|income|profit|loss|cash|flows?|position|"
+    r"comprehensive|consolidated|standalone|separate|restated|reclassified|adjusted|20\d{2}"
+)
+_LEGAL_ENTITY_SCOPE_WORD_RE = re.compile(
+    rf"\b(?:the\s+)?(?:company|bank|group)"
+    rf"(?:"
+    rf"\s+(?!{_LEGAL_ENTITY_STOPWORDS_PAT}\b)"
+    rf"(?:"
+    rf"&|and|of|[a-z][a-z'.]{{1,24}}"
+    rf"|\(\s*(?!(?:the\s+)?(?:group|company|bank|consolidated|standalone|separate)\b)"
+    rf"[a-z.\s]{{2,25}}\s*\)"
+    rf")"
+    rf"){{0,6}}"
+    rf"\s+(?:plc|limited|ltd\.?)(?=\b|\s|$|[.,;:)\]])",
+    re.IGNORECASE,
+)
 _FALSE_SCOPE_CONTEXT_RE = re.compile(
     r"\b(?:"
-    r"central\s+bank|world\s+bank|commercial\s+bank\s+of\s+ceylon"
+    r"central\s+bank|world\s+bank|commercial\s+bank\s+of\s+ceylon|bank\s+of\s+ceylon"
+    r"|bank\s+of\s+sri\s+lanka|people['\u2019]?s\s+bank|national\s+savings\s+bank"
     r"|hatton\s+national\s+bank|sampath\s+bank|bank\s+overdrafts?"
     r"|bank\s+borrowings?|bank\s+balances?|cash\s+at\s+bank"
     r"|company\s+secretary|company\s+registration|inter-?company"
     r"|group\s+chief|industry\s+group|peer\s+group"
     r")\b",
+    re.IGNORECASE,
+)
+_SEPARATE_DUAL_SCOPE_RE = re.compile(
+    r"\b(?:"
+    r"(?:consolidated|group)\s*(?:and|&|/|\|)\s*separate"
+    r"|separate\s*(?:and|&|/|\|)\s*(?:consolidated|group)"
+    r")\b",
+    re.IGNORECASE,
+)
+_PAGE_TOC_HEADING_RE = re.compile(
+    r"(?m)^\s*(?:table\s+of\s+contents|contents|financial\s+contents)\s*$",
+    re.IGNORECASE,
+)
+_PAGE_TOC_LEADER_RE = re.compile(r"(?:[.\u2026]\s*){2,}|-{3,}")
+_PAGE_EQUITY_CHANGES_RE = re.compile(
+    r"\bstatements?\s+of\s+changes\s+in\s+equity\b",
+    re.IGNORECASE,
+)
+_CAPTION_PREFIX_RE = re.compile(
+    r"^\s*(?:figure|fig\.?|table|chart|graph|exhibit|illustration|diagram|note)\b",
+    re.IGNORECASE,
+)
+_LEADING_LEGAL_ENTITY_PREFIX_RE = re.compile(
+    r"^(?!\s*(?:figure|fig\.?|table|chart|graph|exhibit|illustration|diagram|note)\b)"
+    r"[a-z0-9&.,'()\s]{2,90}\b(?:plc|limited|ltd\.?)"
+    r"(?:\s*\([a-z0-9.\s]{2,25}\))?\s*(?:[-\u2013\u2014:/|]\s*)",
+    re.IGNORECASE,
+)
+_SCOPE_BANNER_WORD_REGEX = r"(?:the\s+)?(?:consolidated|group|company|bank|standalone)"
+_SCOPE_PAIR_OR_SINGLE_REGEX = (
+    rf"{_SCOPE_BANNER_WORD_REGEX}"
+    rf"(?:\s*(?:and|&|/|\||,|\s)\s*(?:{_SCOPE_BANNER_WORD_REGEX}|separate))*"
+)
+_EXPLICIT_SCOPE_BANNER_LINE_RE = re.compile(
+    rf"^(?:"
+    rf"\(?\s*{_SCOPE_PAIR_OR_SINGLE_REGEX}"
+    rf"(?:\s+20\d{{2}}(?:\s*[/\-]\s*\d{{2,4}})?)*"
+    rf"(?:\s*\((?:all\s+amounts\s+in\s+[^)]+|in\s+[^)]+|rs\.?[^)]*|lkr[^)]*)\))?"
+    rf"\s*\)?:?"
+    rf"|{_SCOPE_PAIR_OR_SINGLE_REGEX}\s+financial\s+statements?"
+    rf"(?:\s*\((?:all\s+amounts\s+in\s+[^)]+|in\s+[^)]+|rs\.?[^)]*|lkr[^)]*)\))?"
+    rf"|financial\s+statements?\s*(?:[-\u2013\u2014:/|]\s*|\(){_SCOPE_PAIR_OR_SINGLE_REGEX}\)?"
+    rf"|(?!\s*(?:figure|fig\.?|table|chart|graph|exhibit|illustration|diagram|note)\b)"
+    rf"[a-z0-9&.,'()\s/-]{{2,90}}\b(?:plc|limited|ltd\.?)\s*"
+    rf"(?:[-\u2013\u2014:/|]\s*|\(){_SCOPE_PAIR_OR_SINGLE_REGEX}\)?"
+    rf")$",
+    re.IGNORECASE,
+)
+_PAGE_PRIMARY_HEADING_LINE_RE = re.compile(
+    rf"^(?:{_SCOPE_PAIR_OR_SINGLE_REGEX}\s+)?"
+    r"(?:"
+    r"statements?\s+of\s+financial\s+position|balance\s+sheets?"
+    r"|statements?\s+of\s+profit\s+or\s+loss"
+    r"(?:\s+and\s+other\s+comprehensive\s+income)?"
+    r"|income\s+statements?"
+    r"|statements?\s+of\s+comprehensive\s+income"
+    r"|statements?\s+of\s+cash\s+flows?|cash\s+flow\s+statements?"
+    r")"
+    rf"(?:\s*(?:[-\u2013\u2014:/|]\s*|\(){_SCOPE_PAIR_OR_SINGLE_REGEX}\)?)*"
+    r"(?:\s*(?:[-\u2013\u2014:/|]\s*)?\(?\s*(?:continued|contd\.?)\s*\)?)?"
+    r"(?:\s+(?:as\s+at|for\s+the\s+year\s+ended)\s+"
+    r"(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+|[a-z]+\s+\d{1,2})(?:,?\s+20\d{2})?)?"
+    r"(?:\s*\((?:all\s+amounts\s+in\s+[^)]+|in\s+[^)]+|rs\.?[^)]*|lkr[^)]*)\))?"
+    r"$",
+    re.IGNORECASE,
+)
+_STRUCTURED_FINANCIAL_TITLE_RE = re.compile(
+    rf"^(?:{_SCOPE_PAIR_OR_SINGLE_REGEX}\s+)?"
+    r"(?:"
+    r"financial\s+(?:highlights|summary|ratios|indicators|review)"
+    r"|performance\s+highlights|highlights"
+    r"|key\s+(?:financial\s+)?(?:ratios|indicators|figures)"
+    r"|(?:ten|five|decade)\s*[-\s]?(?:year\s+summary|at\s+a\s+glance)"
+    r"|capital\s+adequacy(?:\s+ratios?)?"
+    r"|(?:as\s+at|for\s+the\s+year\s+ended)\b[a-z0-9,\s./'-]{0,45}"
+    r")"
+    rf"(?:\s*(?:[-\u2013\u2014:/|]\s*|\(){_SCOPE_PAIR_OR_SINGLE_REGEX}\)?)*"
+    r"(?:\s*\((?:all\s+amounts\s+in\s+[^)]+|in\s+[^)]+|rs\.?[^)]*|lkr[^)]*|%)\))?"
+    r"$",
+    re.IGNORECASE,
+)
+_WRAPPED_PROSE_PREV_END_RE = re.compile(
+    r"(?:[,-]\s*$|\b(?:"
+    r"the|a|an|this|that|these|those|its|our|their"
+    r"|of|by|for|in|on|at|to|from|with|within|without|across|throughout"
+    r"|outside|inside|beyond|around|above|below|near|per|via"
+    r"|into|onto|under|over|between|among|through|during|before|after|since|until"
+    r"|and|or|but|nor|as|than|which|who|whose|where|when|while|whereas|although|because|if"
+    r"|is|are|was|were|be|been|being|has|have|had|will|would|shall|should|can|could|may|might|must"
+    r")\s*$)",
+    re.IGNORECASE,
+)
+_HEADER_SUBTITLE_OR_ENTITY_LINE_RE = re.compile(
+    r"^(?:"
+    r"(?:as\s+at|for\s+the\s+year\s+ended)\b.*"
+    r"|\((?:all\s+amounts\s+in|amounts\s+in|in\s+(?:rs|lkr|slr|rupees)|rs\.?|lkr)\b[^)]*\)"
+    r"|[a-z0-9&.,'()\s/-]{2,95}\b(?:plc|limited|ltd\.?)(?:\s*\([a-z0-9.\s]{2,25}\))?"
+    r")$",
     re.IGNORECASE,
 )
 
@@ -218,6 +338,7 @@ class FlattenedTableHeaders:
     unit_status: UnitResolutionStatus
     is_quarterly_or_interim: bool
     ambiguity_reasons: tuple[str, ...]
+    context_scope: ReportingScope | None = None
 
     @property
     def data_columns(self) -> tuple[FlattenedColumnSpec, ...]:
@@ -335,17 +456,204 @@ def detect_row_unit_override(row_label: str) -> OriginalUnit | None:
     return None
 
 
+def _extract_scope_set(text: str) -> frozenset[ReportingScope]:
+    """Return all distinct ``ReportingScope`` tokens in ``text`` after entity-name stripping."""
+    without_entities = _LEGAL_ENTITY_SCOPE_WORD_RE.sub(" ", " ".join(text.split()))
+    cleaned = _FALSE_SCOPE_CONTEXT_RE.sub(" ", without_entities)
+    found: set[ReportingScope] = set()
+    if _SEPARATE_DUAL_SCOPE_RE.search(cleaned):
+        found.update({ReportingScope.GROUP, ReportingScope.COMPANY})
+    if _GROUP_SCOPE_RE.search(cleaned):
+        found.add(ReportingScope.GROUP)
+    if _COMPANY_SCOPE_RE.search(cleaned):
+        found.add(ReportingScope.COMPANY)
+    return frozenset(found)
+
+
 def _extract_scope_token(text: str) -> ReportingScope | None:
-    cleaned = _FALSE_SCOPE_CONTEXT_RE.sub(" ", " ".join(text.split()))
-    has_grp = bool(_GROUP_SCOPE_RE.search(cleaned))
-    has_cmp = bool(_COMPANY_SCOPE_RE.search(cleaned))
-    if has_grp and has_cmp:
-        return None
-    if has_grp:
-        return ReportingScope.GROUP
-    if has_cmp:
-        return ReportingScope.COMPANY
+    scopes = _extract_scope_set(text)
+    if len(scopes) == 1:
+        return next(iter(scopes))
     return None
+
+
+def _first_alpha_is_upper(text: str) -> bool:
+    first_alpha = next((ch for ch in text if ch.isalpha()), None)
+    return first_alpha is not None and first_alpha.isupper()
+
+
+def _is_non_sentence_heading_candidate_line(line: str, *, max_len: int = 120) -> bool:
+    if (
+        not line
+        or len(line) > max_len
+        or line.endswith(";")
+        or _CAPTION_PREFIX_RE.match(line)
+        or _PAGE_TOC_LEADER_RE.search(line)
+        or _QUARTERLY_OR_INTERIM_RE.search(line)
+        or _PAGE_EQUITY_CHANGES_RE.search(line)
+    ):
+        return False
+    if line.endswith("."):
+        low = line.lower()
+        if not low.endswith(("ltd.", "contd.", "rs.", "mn.")):
+            return False
+    return True
+
+
+def _is_wrapped_prose_neighbor_for_banner(clean_lines: Sequence[str], idx: int) -> bool:
+    """Return ``True`` when ``clean_lines[idx]`` is a wrapped continuation of narrative prose."""
+    cur = clean_lines[idx]
+    if not _first_alpha_is_upper(cur):
+        return True
+
+    if idx + 1 < len(clean_lines):
+        next_ln = clean_lines[idx + 1]
+        next_first = next((ch for ch in next_ln if ch.isalpha()), None)
+        if next_first is not None and next_first.islower():
+            return True
+
+    if idx > 0:
+        prev_ln = clean_lines[idx - 1]
+        if _WRAPPED_PROSE_PREV_END_RE.search(prev_ln):
+            return True
+        if (
+            len(prev_ln.split()) >= 5
+            and any(ch.islower() for ch in prev_ln)
+            and not prev_ln.endswith(".")
+            and not _PAGE_PRIMARY_HEADING_LINE_RE.match(prev_ln)
+            and not _EXPLICIT_SCOPE_BANNER_LINE_RE.match(prev_ln)
+            and not _HEADER_SUBTITLE_OR_ENTITY_LINE_RE.match(prev_ln)
+        ):
+            return True
+
+    return False
+
+
+def extract_positive_title_or_banner_scopes(text: str) -> frozenset[ReportingScope]:
+    """Extract scope(s) strictly from positive titles/banners while preserving conflicts.
+
+    Rejects captions (``Figure ...``, ``Table ...``), narrative sentences, and footer sign-offs
+    (``NEW-DEFECT-01``), while preserving ``{GROUP, COMPANY}`` conflict sets whenever both
+    scopes appear together (``NEW-DEFECT-02``).
+    """
+    cleaned = " ".join(text.split()).strip()
+    if not cleaned:
+        return frozenset()
+
+    raw_scopes = _extract_scope_set(cleaned)
+    if len(raw_scopes) >= 2:
+        return raw_scopes
+
+    if not _is_non_sentence_heading_candidate_line(cleaned, max_len=160):
+        return frozenset()
+    if not _first_alpha_is_upper(cleaned):
+        return frozenset()
+
+    stripped_entity_prefix = _LEADING_LEGAL_ENTITY_PREFIX_RE.sub("", cleaned).strip()
+    candidates = (
+        (cleaned, stripped_entity_prefix)
+        if stripped_entity_prefix and stripped_entity_prefix != cleaned
+        else (cleaned,)
+    )
+    for cand in candidates:
+        if (
+            _PAGE_PRIMARY_HEADING_LINE_RE.match(cand)
+            or _EXPLICIT_SCOPE_BANNER_LINE_RE.match(cand)
+            or _STRUCTURED_FINANCIAL_TITLE_RE.match(cand)
+        ):
+            return _extract_scope_set(cand)
+
+    return frozenset()
+
+
+def extract_explicit_banner_scope_from_lines(lines: Sequence[str]) -> ReportingScope | None:
+    """Resolve unambiguous scope strictly from explicit scope-banner lines (FINAL-AUDIT-01)."""
+    clean_lines = [" ".join(raw_ln.split()).strip() for raw_ln in lines if raw_ln.strip()]
+    detected: set[ReportingScope] = set()
+    for idx, clean_ln in enumerate(clean_lines):
+        if not _is_non_sentence_heading_candidate_line(clean_ln, max_len=110):
+            continue
+        if _is_wrapped_prose_neighbor_for_banner(clean_lines, idx):
+            continue
+        if _EXPLICIT_SCOPE_BANNER_LINE_RE.match(clean_ln):
+            detected.update(_extract_scope_set(clean_ln))
+    if len(detected) == 1:
+        return next(iter(detected))
+    return None
+
+
+def extract_unambiguous_page_prose_scope(page_prose: str) -> ReportingScope | None:
+    """Resolve page-level ``ReportingScope`` strictly via positive heading/banner recognition.
+
+    Fails closed (returns ``None``) when:
+      * Only narrative prose, wrapped paragraphs, captions, or TOC entries mention a scope word
+        (``FINAL-AUDIT-01`` & ``NEW-DEFECT-01``).
+      * Conflicting ``GROUP`` and ``COMPANY`` headings/banners appear anywhere on the page,
+        including same-line or detached dual-scope spanners (``AUDIT-PR1-A`` & ``NEW-DEFECT-02``).
+      * Two or more standalone primary-statement headings appear on the same page.
+    """
+    if not page_prose:
+        return None
+
+    top_chunk = "\n".join(page_prose.splitlines()[:10])
+    if _PAGE_TOC_HEADING_RE.search(top_chunk):
+        return None
+    if sum(1 for ln in page_prose.splitlines() if _PAGE_TOC_LEADER_RE.search(ln)) >= 2:
+        return None
+
+    clean_lines = [
+        " ".join(raw_ln.split()).strip()
+        for raw_ln in page_prose.splitlines()
+        if " ".join(raw_ln.split()).strip()
+    ]
+    if not clean_lines:
+        return None
+
+    heading_count = 0
+    detected_scopes: set[ReportingScope] = set()
+    idx = 0
+    total = len(clean_lines)
+    while idx < total:
+        cur = clean_lines[idx]
+        if not _is_non_sentence_heading_candidate_line(cur, max_len=140):
+            idx += 1
+            continue
+
+        matched_span = False
+        for span_len in (3, 2, 1):
+            if idx + span_len > total:
+                continue
+            window = clean_lines[idx : idx + span_len]
+            max_line_len = 140 if span_len == 1 else 120
+            if not all(
+                _is_non_sentence_heading_candidate_line(w, max_len=max_line_len) for w in window
+            ):
+                continue
+            if not _first_alpha_is_upper(window[0]):
+                continue
+            joined_window = " ".join(window)
+            if len(joined_window) <= 160 and _PAGE_PRIMARY_HEADING_LINE_RE.match(joined_window):
+                heading_count += 1
+                detected_scopes.update(_extract_scope_set(joined_window))
+                idx += span_len
+                matched_span = True
+                break
+        if matched_span:
+            continue
+
+        if (
+            len(cur) <= 110
+            and not _is_wrapped_prose_neighbor_for_banner(clean_lines, idx)
+            and _EXPLICIT_SCOPE_BANNER_LINE_RE.match(cur)
+        ):
+            detected_scopes.update(_extract_scope_set(cur))
+
+        idx += 1
+
+    if heading_count >= 2 or len(detected_scopes) != 1:
+        return None
+
+    return next(iter(detected_scopes))
 
 
 def _parse_year_and_date_from_header(
@@ -523,6 +831,7 @@ def flatten_table_headers(
     table_title: str | None = None,
     page_prose: str = "",
     default_single_scope: ReportingScope | None = None,
+    allow_page_prose_scope: bool = True,
 ) -> FlattenedTableHeaders:
     """Flatten multi-row CSE financial headers and resolve table/column units."""
     if not rows:
@@ -559,20 +868,44 @@ def flatten_table_headers(
     )
     col_scopes = [None, *col_scopes] if num_cols >= 1 else []
 
-    # Fallback table-level scope from title, top-left header banner (col 0), or page heading
-    # when data columns do not carry per-column scope labels.
-    context_scope = _extract_scope_token(table_title or "")
-    if context_scope is None and num_cols >= 1 and not any(s is not None for s in col_scopes[1:]):
-        col0_header_text = " ".join(
+    # Fallback table-level scope from positive title, top-left header banner (col 0), or
+    # unambiguous page headings strictly when data columns do not carry per-column scope labels.
+    # Conflicting dual-scope signals halt fallback and fail closed (NEW-DEFECT-01 & NEW-DEFECT-02).
+    has_any_col_scope = any(s is not None for s in col_scopes[1:])
+    title_scopes = extract_positive_title_or_banner_scopes(table_title or "")
+    has_context_conflict = len(title_scopes) >= 2
+    context_scope: ReportingScope | None = (
+        next(iter(title_scopes)) if len(title_scopes) == 1 else None
+    )
+    if (
+        context_scope is None
+        and not has_context_conflict
+        and num_cols >= 1
+        and not has_any_col_scope
+    ):
+        col0_cells = [
             " ".join(header_rows[r][0].split())
             for r in range(len(header_rows))
-            if len(header_rows[r]) >= 1
-        )
-        context_scope = _extract_scope_token(col0_header_text)
-    if context_scope is None and page_prose:
-        top_heading = "\n".join(page_prose.splitlines()[:8])
-        context_scope = _extract_scope_token(top_heading)
-    if context_scope is None:
+            if len(header_rows[r]) >= 1 and " ".join(header_rows[r][0].split())
+        ]
+        col0_scopes: set[ReportingScope] = set()
+        for cell_txt in col0_cells:
+            col0_scopes.update(extract_positive_title_or_banner_scopes(cell_txt))
+        if not col0_scopes and col0_cells:
+            col0_scopes.update(extract_positive_title_or_banner_scopes(" ".join(col0_cells)))
+        if len(col0_scopes) >= 2:
+            has_context_conflict = True
+        elif len(col0_scopes) == 1:
+            context_scope = next(iter(col0_scopes))
+    if (
+        context_scope is None
+        and not has_context_conflict
+        and page_prose
+        and allow_page_prose_scope
+        and not has_any_col_scope
+    ):
+        context_scope = extract_unambiguous_page_prose_scope(page_prose)
+    if context_scope is None and not has_context_conflict and not has_any_col_scope:
         context_scope = default_single_scope
 
     ambiguity_reasons: list[str] = []
@@ -748,4 +1081,15 @@ def flatten_table_headers(
         unit_status=table_unit_det.status,
         is_quarterly_or_interim=is_quarterly,
         ambiguity_reasons=tuple(ambiguity_reasons),
+        context_scope=context_scope,
     )
+
+
+def extract_scope_set(text: str) -> frozenset[ReportingScope]:
+    """Public wrapper returning all distinct ``ReportingScope`` tokens in ``text``."""
+    return _extract_scope_set(text)
+
+
+def extract_scope_token(text: str) -> ReportingScope | None:
+    """Public wrapper exposing GROUP/COMPANY scope token detection for statement headings."""
+    return _extract_scope_token(text)

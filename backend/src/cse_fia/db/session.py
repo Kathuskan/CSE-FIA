@@ -22,10 +22,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from cse_fia.db.enums import GroupStatementAvailability
 from cse_fia.db.models import Base
 
 
@@ -129,6 +130,34 @@ def create_readonly_session_factory(engine: Engine) -> sessionmaker[Session]:
     return factory
 
 
+def ensure_schema_compatibility(engine: Engine) -> None:
+    """Idempotently apply backward-compatible SQLite column additions (PO-DEC-15)."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    allowed_values = ", ".join(f"'{member.value}'" for member in GroupStatementAvailability)
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(annual_report)")).fetchall()}
+        if not cols:
+            return
+        if "group_statement_availability" not in cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE annual_report "
+                    "ADD COLUMN group_statement_availability VARCHAR(24) "
+                    "CHECK ("
+                    "group_statement_availability IS NULL "
+                    f"OR group_statement_availability IN ({allowed_values})"
+                    ")"
+                )
+            )
+        if "group_statement_evidence_json" not in cols:
+            conn.execute(
+                text("ALTER TABLE annual_report ADD COLUMN group_statement_evidence_json TEXT")
+            )
+
+
 def init_db(engine: Engine) -> None:
     """Create all CSE-FIA relational tables and indexes idempotently."""
     Base.metadata.create_all(bind=engine)
+    ensure_schema_compatibility(engine)

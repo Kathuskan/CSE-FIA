@@ -630,3 +630,150 @@ def test_readonly_session_factory_enforces_read_only(
     with pytest.raises(FileNotFoundError):
         create_readonly_engine(f"sqlite:///{missing_path}")
     assert not missing_path.exists()
+
+
+def test_annual_report_group_statement_availability_check_and_legacy_sqlite_migration(
+    tmp_path: Path,
+) -> None:
+    """Verify PO-DEC-15 column CHECK constraints on fresh and pre-existing legacy SQLite DBs."""
+    import sqlite3
+
+    from sqlalchemy import text
+
+    from cse_fia.db import GroupStatementAvailability
+
+    # 1. Pre-existing legacy SQLite database created WITHOUT group_statement_availability
+    #    or group_statement_evidence_json columns, containing an existing AnnualReport row.
+    legacy_db_path = tmp_path / "legacy_pre_po_dec_15.db"
+    raw_conn = sqlite3.connect(legacy_db_path)
+    try:
+        raw_conn.execute(
+            """
+            CREATE TABLE company (
+                ticker VARCHAR(16) PRIMARY KEY,
+                legal_name VARCHAR(255) NOT NULL,
+                sector_schema VARCHAR(16) NOT NULL,
+                gics_sector VARCHAR(128),
+                fiscal_year_end_mmdd VARCHAR(5) NOT NULL,
+                rollout_batch INTEGER NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT 0
+            )
+            """
+        )
+        raw_conn.execute(
+            """
+            CREATE TABLE annual_report (
+                report_id VARCHAR(64) PRIMARY KEY,
+                ticker VARCHAR(16) NOT NULL,
+                fiscal_year INTEGER NOT NULL,
+                period_end_date DATE NOT NULL,
+                report_publication_date DATE,
+                report_title VARCHAR(512) NOT NULL,
+                report_version INTEGER NOT NULL DEFAULT 1,
+                internal_pdf_path VARCHAR(512),
+                official_source_url VARCHAR(1024),
+                file_sha256 VARCHAR(64),
+                lifecycle_state VARCHAR(32) NOT NULL DEFAULT 'STAGED',
+                release_id VARCHAR(64),
+                is_missing_year BOOLEAN NOT NULL DEFAULT 0,
+                missing_year_note TEXT
+            )
+            """
+        )
+        raw_conn.execute(
+            """
+            INSERT INTO company (
+                ticker, legal_name, sector_schema, fiscal_year_end_mmdd, rollout_batch
+            ) VALUES ('ACL', 'ACL Cables PLC', 'CORPORATE', '03-31', 1)
+            """
+        )
+        raw_conn.execute(
+            """
+            INSERT INTO annual_report (
+                report_id, ticker, fiscal_year, period_end_date, report_title,
+                report_version, official_source_url, file_sha256, lifecycle_state, is_missing_year
+            ) VALUES (
+                'ACL_AR_2024_LEGACY', 'ACL', 2024, '2024-03-31', 'ACL Legacy Report',
+                1, 'https://cdn.cse.lk/acl_legacy.pdf', 'abc123', 'EXTRACTED', 0
+            )
+            """
+        )
+        raw_conn.commit()
+    finally:
+        raw_conn.close()
+
+    engine = create_write_engine(f"sqlite:///{legacy_db_path}")
+    # Run init_db twice to verify idempotency on an existing database
+    init_db(engine)
+    init_db(engine)
+
+    factory = create_write_session_factory(engine)
+    with factory() as session:
+        legacy_rep = session.get(AnnualReport, "ACL_AR_2024_LEGACY")
+        assert legacy_rep is not None
+        # Existing row preserved with NULL values (PO-DEC-16 fail-closed baseline)
+        assert legacy_rep.group_statement_availability is None
+        assert legacy_rep.group_statement_evidence_json is None
+
+        # Valid enum values succeed
+        for valid_val in (
+            GroupStatementAvailability.DETECTED.value,
+            GroupStatementAvailability.NOT_DETECTED.value,
+            GroupStatementAvailability.INDETERMINATE.value,
+            None,
+        ):
+            legacy_rep.group_statement_availability = valid_val
+            session.commit()
+
+        # Invalid enum value is rejected by DB-level CHECK constraint on migrated legacy table!
+        legacy_rep.group_statement_availability = "INVALID_STATE"
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+        # Verify 1-based pdf_page_index CHECK constraint rejects 0
+        session.add(
+            IngestionException(
+                exception_id="EXC_ZERO_PAGE_TEST",
+                report_id="ACL_AR_2024_LEGACY",
+                pdf_page_index=0,
+                exception_type=ExceptionType.PARSER_ERROR.value,
+                details="Zero page index must fail 1-based constraint.",
+                resolution_status=ExceptionResolutionStatus.OPEN.value,
+            )
+        )
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+    with engine.connect() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(annual_report)")).fetchall()}
+        assert "group_statement_availability" in cols
+        assert "group_statement_evidence_json" in cols
+
+
+def test_fresh_db_annual_report_group_statement_availability_check_constraint(
+    write_session_factory: sessionmaker[Session],
+) -> None:
+    """Verify table-level CHECK constraint on fresh ORM-created annual_report table (PO-DEC-15)."""
+    from cse_fia.db import GroupStatementAvailability
+
+    with write_session_factory() as session:
+        _seed_base_entities(session)
+        rep = session.get(AnnualReport, "COMB_AR_2024_V1")
+        assert rep is not None
+        assert rep.group_statement_availability is None
+
+        for valid_val in (
+            GroupStatementAvailability.DETECTED.value,
+            GroupStatementAvailability.NOT_DETECTED.value,
+            GroupStatementAvailability.INDETERMINATE.value,
+            None,
+        ):
+            rep.group_statement_availability = valid_val
+            session.commit()
+
+        rep.group_statement_availability = "BOGUS_AVAILABILITY"
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()

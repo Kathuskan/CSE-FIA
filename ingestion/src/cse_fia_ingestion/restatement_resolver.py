@@ -295,6 +295,12 @@ def resolve_and_persist_reported_candidate(
         auth_pair is not None
         and auth_pair[1].lifecycle_state == ReportLifecycleState.PUBLISHED.value
     )
+    cand_order = (cand.source_report_fiscal_year, cand.source_report_version)
+    earlier_auth_is_published = (
+        auth_is_published
+        and auth_pair is not None
+        and (auth_pair[1].fiscal_year, auth_pair[1].report_version) <= cand_order
+    )
 
     # Partition existing REPORTED facts into earlier/same-year reports vs later reports
     earlier_reported: list[tuple[FinancialFact, AnnualReport]] = []
@@ -303,7 +309,6 @@ def resolve_and_persist_reported_candidate(
         if fact.value_status != ValueStatus.REPORTED.value:
             continue
         rep_order = (rep.fiscal_year, rep.report_version)
-        cand_order = (cand.source_report_fiscal_year, cand.source_report_version)
         if rep_order <= cand_order:
             earlier_reported.append((fact, rep))
         else:
@@ -315,34 +320,60 @@ def resolve_and_persist_reported_candidate(
     if cand.is_comparative_column:
         if earlier_reported:
             latest_prior_fact, _latest_prior_rep = earlier_reported[-1]
-            if (
-                latest_prior_fact.normalized_value is None
-                or latest_prior_fact.original_unit is None
-            ):
+            parity_ref_fact = (
+                auth_pair[0]
+                if (
+                    earlier_auth_is_published
+                    and auth_pair is not None
+                    and auth_pair[0].value_status == ValueStatus.REPORTED.value
+                )
+                else latest_prior_fact
+            )
+            if parity_ref_fact.normalized_value is None or parity_ref_fact.original_unit is None:
                 raise ValueError(
-                    f"Existing REPORTED fact '{latest_prior_fact.fact_id}' lacks "
+                    f"Existing REPORTED fact '{parity_ref_fact.fact_id}' lacks "
                     "normalized_value/original_unit."
                 )
-            prior_dec_places = _infer_prior_printed_decimal_places(latest_prior_fact)
+            prior_dec_places = _infer_prior_printed_decimal_places(parity_ref_fact)
 
             if are_values_within_comparative_parity(
                 candidate_normalized=cand.normalized_value,
                 candidate_original_unit=cand.original_unit,
                 candidate_decimal_places=cand.original_decimal_places,
-                prior_normalized=latest_prior_fact.normalized_value,
-                prior_original_unit=OriginalUnit(latest_prior_fact.original_unit),
+                prior_normalized=parity_ref_fact.normalized_value,
+                prior_original_unit=OriginalUnit(parity_ref_fact.original_unit),
                 prior_decimal_places=prior_dec_places,
                 canonical_unit=cand.normalized_unit,
                 is_explicitly_restated=cand.is_explicitly_restated,
             ):
-                # G.4 Parity: keep prior ORIGINAL/RESTATED fact untouched; insert nothing
+                # G.4 Parity: keep prior authoritative/latest fact untouched; insert nothing
                 return FactResolutionOutcome(
                     action=ResolutionAction.SKIPPED_COMPARATIVE_PARITY,
                     fact=None,
-                    parity_matched_fact_id=latest_prior_fact.fact_id,
+                    parity_matched_fact_id=parity_ref_fact.fact_id,
                 )
 
             # True comparative restatement (DI-004 + G.1 two-mode authority promotion)
+            if earlier_auth_is_published and auth_pair is not None:
+                # G.1 Mode 2 + PO-DEC-13: Superseded report is PUBLISHED -> defer authority
+                # promotion to Stage 9 and link directly to the authoritative PUBLISHED fact
+                # (including out-of-order ingestion: never rewrite a newer deferred restatement
+                # away from the PUBLISHED authoritative fact).
+                published_auth_fact = auth_pair[0]
+                new_fact = _build_reported_fact_row(
+                    cand,
+                    restatement_status=RestatementStatus.RESTATED,
+                    supersedes_fact_id=published_auth_fact.fact_id,
+                    is_authoritative=False,
+                )
+                session.add(new_fact)
+                session.flush()
+                return FactResolutionOutcome(
+                    action=ResolutionAction.INSERTED_RESTATED_DEFERRED,
+                    fact=new_fact,
+                    superseded_fact_id=published_auth_fact.fact_id,
+                )
+
             if later_reported:
                 # A still-newer report was already ingested out-of-order; insert non-authoritative
                 new_fact = _build_reported_fact_row(
@@ -353,26 +384,13 @@ def resolve_and_persist_reported_candidate(
                 )
                 session.add(new_fact)
                 session.flush()
-                earliest_later_fact, _ = later_reported[0]
-                if earliest_later_fact.supersedes_fact_id == latest_prior_fact.fact_id:
+                earliest_later_fact, earliest_later_rep = later_reported[0]
+                if (
+                    earliest_later_rep.lifecycle_state != ReportLifecycleState.PUBLISHED.value
+                    and earliest_later_fact.supersedes_fact_id == latest_prior_fact.fact_id
+                ):
                     earliest_later_fact.supersedes_fact_id = new_fact.fact_id
                     session.flush()
-                return FactResolutionOutcome(
-                    action=ResolutionAction.INSERTED_RESTATED_DEFERRED,
-                    fact=new_fact,
-                    superseded_fact_id=latest_prior_fact.fact_id,
-                )
-
-            if auth_is_published:
-                # G.1 Mode 2: Superseded report is PUBLISHED -> defer authority promotion to Stage 9
-                new_fact = _build_reported_fact_row(
-                    cand,
-                    restatement_status=RestatementStatus.RESTATED,
-                    supersedes_fact_id=latest_prior_fact.fact_id,
-                    is_authoritative=False,
-                )
-                session.add(new_fact)
-                session.flush()
                 return FactResolutionOutcome(
                     action=ResolutionAction.INSERTED_RESTATED_DEFERRED,
                     fact=new_fact,
@@ -452,28 +470,54 @@ def resolve_and_persist_reported_candidate(
     if earlier_reported:
         # Amended / v2 filing of the same fiscal year superseding v1
         prior_same_yr_fact, _ = earlier_reported[-1]
-        if prior_same_yr_fact.normalized_value is None or prior_same_yr_fact.original_unit is None:
+        same_yr_parity_ref = (
+            auth_pair[0]
+            if (
+                earlier_auth_is_published
+                and auth_pair is not None
+                and auth_pair[0].value_status == ValueStatus.REPORTED.value
+            )
+            else prior_same_yr_fact
+        )
+        if same_yr_parity_ref.normalized_value is None or same_yr_parity_ref.original_unit is None:
             raise ValueError(
-                f"Existing REPORTED fact '{prior_same_yr_fact.fact_id}' lacks "
+                f"Existing REPORTED fact '{same_yr_parity_ref.fact_id}' lacks "
                 "normalized_value/original_unit."
             )
         if are_values_within_comparative_parity(
             candidate_normalized=cand.normalized_value,
             candidate_original_unit=cand.original_unit,
             candidate_decimal_places=cand.original_decimal_places,
-            prior_normalized=prior_same_yr_fact.normalized_value,
-            prior_original_unit=OriginalUnit(prior_same_yr_fact.original_unit),
-            prior_decimal_places=_infer_prior_printed_decimal_places(prior_same_yr_fact),
+            prior_normalized=same_yr_parity_ref.normalized_value,
+            prior_original_unit=OriginalUnit(same_yr_parity_ref.original_unit),
+            prior_decimal_places=_infer_prior_printed_decimal_places(same_yr_parity_ref),
             canonical_unit=cand.normalized_unit,
             is_explicitly_restated=cand.is_explicitly_restated,
         ):
             return FactResolutionOutcome(
                 action=ResolutionAction.SKIPPED_COMPARATIVE_PARITY,
                 fact=None,
-                parity_matched_fact_id=prior_same_yr_fact.fact_id,
+                parity_matched_fact_id=same_yr_parity_ref.fact_id,
             )
 
-        if auth_is_published:
+        if earlier_auth_is_published and auth_pair is not None:
+            # G.1 Mode 2 + PO-DEC-13: Link deferred RESTATED fact directly to PUBLISHED auth fact.
+            published_auth_fact = auth_pair[0]
+            new_fact = _build_reported_fact_row(
+                cand,
+                restatement_status=RestatementStatus.RESTATED,
+                supersedes_fact_id=published_auth_fact.fact_id,
+                is_authoritative=False,
+            )
+            session.add(new_fact)
+            session.flush()
+            return FactResolutionOutcome(
+                action=ResolutionAction.INSERTED_RESTATED_DEFERRED,
+                fact=new_fact,
+                superseded_fact_id=published_auth_fact.fact_id,
+            )
+
+        if later_reported:
             new_fact = _build_reported_fact_row(
                 cand,
                 restatement_status=RestatementStatus.RESTATED,
@@ -482,6 +526,13 @@ def resolve_and_persist_reported_candidate(
             )
             session.add(new_fact)
             session.flush()
+            earliest_later_fact, earliest_later_rep = later_reported[0]
+            if (
+                earliest_later_rep.lifecycle_state != ReportLifecycleState.PUBLISHED.value
+                and earliest_later_fact.supersedes_fact_id == prior_same_yr_fact.fact_id
+            ):
+                earliest_later_fact.supersedes_fact_id = new_fact.fact_id
+                session.flush()
             return FactResolutionOutcome(
                 action=ResolutionAction.INSERTED_RESTATED_DEFERRED,
                 fact=new_fact,
@@ -561,7 +612,6 @@ def resolve_and_persist_reported_candidate(
             )
 
         # Later report DID restate this year -> insert ORIGINAL as non-authoritative and link chain
-        _ = earliest_later_rep
         new_fact = _build_reported_fact_row(
             cand,
             restatement_status=RestatementStatus.ORIGINAL,
@@ -570,7 +620,10 @@ def resolve_and_persist_reported_candidate(
         )
         session.add(new_fact)
         session.flush()
-        if earliest_later_fact.supersedes_fact_id is None:
+        if (
+            earliest_later_rep.lifecycle_state != ReportLifecycleState.PUBLISHED.value
+            and earliest_later_fact.supersedes_fact_id is None
+        ):
             earliest_later_fact.restatement_status = RestatementStatus.RESTATED.value
             earliest_later_fact.supersedes_fact_id = new_fact.fact_id
             session.flush()
