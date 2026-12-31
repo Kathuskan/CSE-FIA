@@ -8,6 +8,7 @@ from cse_fia.db.enums import (
     ExceptionType,
     ExtractionMethod,
     FiscalYearEndMMDD,
+    GroupStatementAvailability,
     NarrativeScope,
     NarrativeSectionType,
     NormalizedUnit,
@@ -18,6 +19,7 @@ from cse_fia.db.enums import (
     RestatementStatus,
     SectorSchema,
     SignRepresentation,
+    StatementGroupDetectionState,
     StatementSection,
     ValueStatus,
 )
@@ -40,6 +42,7 @@ from cse_fia.db.session import (
     create_readonly_session_factory,
     create_write_engine,
     create_write_session_factory,
+    ensure_schema_compatibility,
     init_db,
 )
 from cse_fia.db.types import (
@@ -66,6 +69,7 @@ __all__ = [
     "FinancialFact",
     "FiscalYearEndMMDD",
     "GlossaryTooltip",
+    "GroupStatementAvailability",
     "IngestionException",
     "MetricDecimal",
     "MetricDefinition",
@@ -83,11 +87,13 @@ __all__ = [
     "RestatementStatus",
     "SectorSchema",
     "SignRepresentation",
+    "StatementGroupDetectionState",
     "StatementSection",
     "ValueStatus",
     "create_readonly_engine",
     "create_readonly_session_factory",
     "create_write_engine",
     "create_write_session_factory",
+    "ensure_schema_compatibility",
     "init_db",
 ]

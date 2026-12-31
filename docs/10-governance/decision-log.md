@@ -23,3 +23,7 @@
 | **DEC-010** (`T-007` `G.2`) | Sign Preservation | Preserve numeric signs verbatim as printed (`DI-003`): accounting parentheses `(x)` persist as negative `Decimal` (`NEGATIVE_PARENTHESES`) and positive figures persist as positive (`POSITIVE`), retaining `sign_representation` for downstream Stage 6 validation and `T-011` calculation interpretation. | `APPROVED` (2026-12-09) |
 | **DEC-011** (`T-007` `G.3`) | Multi-Line Totals | Populate multi-line component metrics (e.g., `CORP_TOTAL_DEBT`, `BANK_CASA_DEPOSITS`, `CORP_CAPEX`) as `REPORTED` in `T-007` strictly when a single disclosed total row exists in the report; never silently sum component rows during Stage 5 normalization. | `APPROVED` (2026-12-09) |
 | **DEC-012** (`T-007` `G.4`) | Comparative Rounding | Apply a `0.5 LKR_MN` (i.e., `<= 0.5` unit of least precision of the coarser printed scale) comparative display-rounding tolerance when comparing an earlier `LKR_000`/`LKR` figure against a newer `LKR_MN` comparative column so unit-presentation changes do not trigger false `RESTATED` badges; this `0.5 LKR_MN` tolerance is disabled whenever figures are explicitly labelled `Restated`, `Reclassified`, or `Adjusted`. | `APPROVED` (2026-12-09) |
+
+## Task-Specific Product Owner Decision Records
+
+* **T-007 / T-008 Correction (`PO-DEC-13`–`PO-DEC-16`):** [t007-t008-correction-po-decisions.md](t007-t008-correction-po-decisions.md) (`APPROVED`)

@@ -85,26 +85,26 @@ _EXCLUDED_TABLE_CONTEXT_RE = re.compile(
 # Primary statement title classifiers
 _INCOME_STMT_RE = re.compile(
     r"\b(?:"
-    r"statement\s+of\s+profit\s+or\s+loss"
-    r"|income\s+statement"
-    r"|statement\s+of\s+comprehensive\s+income"
+    r"statements?\s+of\s+profit\s+or\s+loss"
+    r"|income\s+statements?"
+    r"|statements?\s+of\s+comprehensive\s+income"
     r")\b",
     re.IGNORECASE,
 )
 _STANDALONE_OCI_ONLY_RE = re.compile(
-    r"\bstatement\s+of\s+(?:other\s+)?comprehensive\s+income\b",
+    r"\bstatements?\s+of\s+(?:other\s+)?comprehensive\s+income\b",
     re.IGNORECASE,
 )
 _PROFIT_OR_LOSS_TITLE_RE = re.compile(
-    r"\b(?:statement\s+of\s+profit\s+or\s+loss|income\s+statement)\b",
+    r"\b(?:statements?\s+of\s+profit\s+or\s+loss|income\s+statements?)\b",
     re.IGNORECASE,
 )
 _BALANCE_SHEET_RE = re.compile(
-    r"\b(?:statement\s+of\s+financial\s+position|balance\s+sheet)\b",
+    r"\b(?:statements?\s+of\s+financial\s+position|balance\s+sheets?)\b",
     re.IGNORECASE,
 )
 _CASH_FLOW_RE = re.compile(
-    r"\b(?:statement\s+of\s+cash\s+flows?|cash\s+flow\s+statement)\b",
+    r"\b(?:statements?\s+of\s+cash\s+flows?|cash\s+flow\s+statements?)\b",
     re.IGNORECASE,
 )
 _SHARE_INFO_RE = re.compile(

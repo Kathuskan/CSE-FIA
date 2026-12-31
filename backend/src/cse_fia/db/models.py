@@ -36,6 +36,7 @@ from cse_fia.db.enums import (
     ExceptionType,
     ExtractionMethod,
     FiscalYearEndMMDD,
+    GroupStatementAvailability,
     NarrativeScope,
     NarrativeSectionType,
     NormalizedUnit,
@@ -147,6 +148,11 @@ class AnnualReport(Base):
             "is_missing_year = 0 OR missing_year_note IS NOT NULL",
             name="ck_annual_report_missing_requires_note",
         ),
+        CheckConstraint(
+            "group_statement_availability IS NULL OR "
+            f"group_statement_availability IN ({_enum_values_sql(GroupStatementAvailability)})",
+            name="ck_annual_report_group_statement_availability",
+        ),
     )
 
     report_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -174,6 +180,8 @@ class AnnualReport(Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
     missing_year_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    group_statement_availability: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    group_statement_evidence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     company: Mapped[Company] = relationship(back_populates="annual_reports")
     release: Mapped[PublicationRelease | None] = relationship(back_populates="annual_reports")

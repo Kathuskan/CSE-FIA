@@ -173,3 +173,20 @@ class ExceptionResolutionStatus(StrEnum):
     OPEN = "OPEN"
     RESOLVED = "RESOLVED"
     ACCEPTED_UNAVAILABLE = "ACCEPTED_UNAVAILABLE"
+
+
+class GroupStatementAvailability(StrEnum):
+    """Explicit report-level GROUP primary-statement availability (PO-DEC-14, PO-DEC-15)."""
+
+    DETECTED = "DETECTED"
+    NOT_DETECTED = "NOT_DETECTED"
+    INDETERMINATE = "INDETERMINATE"
+
+
+class StatementGroupDetectionState(StrEnum):
+    """Per-statement GROUP/COMPANY scope detection state persisted in Stage 5."""
+
+    GROUP_DETECTED = "GROUP_DETECTED"
+    COMPANY_ONLY = "COMPANY_ONLY"
+    INDETERMINATE = "INDETERMINATE"
+    GENUINELY_ABSENT = "GENUINELY_ABSENT"
