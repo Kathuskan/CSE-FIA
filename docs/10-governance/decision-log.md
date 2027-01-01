@@ -26,4 +26,5 @@
 
 ## Task-Specific Product Owner Decision Records
 
+* **T-008 — Stage 6 Accounting Equation & Automated Validation (`PO-DEC-01`–`PO-DEC-12`):** [t008-po-decisions.md](t008-po-decisions.md) (`APPROVED`)
 * **T-007 / T-008 Correction (`PO-DEC-13`–`PO-DEC-16`):** [t007-t008-correction-po-decisions.md](t007-t008-correction-po-decisions.md) (`APPROVED`)

@@ -1,4 +1,4 @@
-"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-5 ingestion & normalization (T-005..T-007).
+"""Offline MacBook Air M3 CLI for CSE-FIA Stage 1-6 ingestion & validation (T-005..T-008).
 
 Subcommands:
   * ``ingest``            — Ingest & validate a single official annual-report PDF (Stages 1-2).
@@ -7,6 +7,8 @@ Subcommands:
   * ``extract-pending``   — Sequentially extract eligible ``PROCESSING`` reports (1 PDF at a time).
   * ``normalize``         — Run Stage 5 CSE normalization & restatement resolution on one report.
   * ``normalize-pending`` — Sequentially normalize eligible ``PROCESSING`` reports chronologically.
+  * ``validate``          — Run Stage 6 accounting equation & provenance checks on one report.
+  * ``validate-pending``  — Sequentially validate eligible ``EXTRACTED`` reports chronologically.
   * ``status``            — Inspect ``ANNUAL_REPORT`` lifecycle states and open exceptions.
 
 Exit codes:
@@ -57,6 +59,12 @@ from cse_fia_ingestion.stage5 import (
     Stage5RunResult,
     normalize_extracted_report,
     normalize_pending_reports_sequentially,
+)
+from cse_fia_ingestion.stage6 import (
+    Stage6Outcome,
+    Stage6RunResult,
+    validate_extracted_report,
+    validate_extracted_reports_sequentially,
 )
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/cse_fia.db"
@@ -109,6 +117,18 @@ def _format_normalize_line(res: Stage5RunResult) -> str:
     )
 
 
+def _format_validate_line(res: Stage6RunResult) -> str:
+    return (
+        f"[{res.outcome.value}] report_id={res.report_id} ticker={res.ticker} "
+        f"fy={res.fiscal_year} state={res.lifecycle_state} "
+        f"passed={res.passed_check_count} failed={res.failed_check_count} "
+        f"incomplete={res.incomplete_check_count} "
+        f"new_exceptions={len(res.new_exception_ids)} "
+        f"total_open_exceptions={res.total_open_exception_count} "
+        f"elapsed={res.elapsed_seconds}s"
+    )
+
+
 def _parse_page_range_arg(raw: str | None) -> tuple[int, int] | None:
     if raw is None or not raw.strip():
         return None
@@ -134,7 +154,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cse-fia-ingest",
         description=(
-            "CSE-FIA offline Stage 1-5 PDF ingestion, extraction, page-mapping & normalization CLI."
+            "CSE-FIA offline Stage 1-6 PDF ingestion, extraction, normalization & validation CLI."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -364,6 +384,61 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Emit machine-readable JSON output."
     )
 
+    # --- Subcommand: validate ------------------------------------------------
+    p_val = subparsers.add_parser(
+        "validate",
+        help="Run Stage 6 automated accounting equation & provenance checks on one report.",
+    )
+    p_val.add_argument(
+        "--report-id",
+        required=True,
+        help=(
+            "Target AnnualReport.report_id in lifecycle_state='EXTRACTED' "
+            "(or 'VERIFICATION_REQUIRED' with --force)."
+        ),
+    )
+    p_val.add_argument(
+        "--force",
+        action="store_true",
+        help="Safely re-run Stage 6 checks on a VERIFICATION_REQUIRED report.",
+    )
+    p_val.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_val.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+
+    # --- Subcommand: validate-pending ----------------------------------------
+    p_val_pending = subparsers.add_parser(
+        "validate-pending",
+        help="Sequentially run Stage 6 accounting validation on EXTRACTED reports chronologically.",
+    )
+    p_val_pending.add_argument(
+        "--ticker",
+        default=None,
+        help="Optional ticker filter (e.g., ACL, COMB).",
+    )
+    p_val_pending.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional maximum number of reports to validate in this run.",
+    )
+    p_val_pending.add_argument(
+        "--force",
+        action="store_true",
+        help="Include VERIFICATION_REQUIRED reports for re-validation.",
+    )
+    p_val_pending.add_argument(
+        "--database-url",
+        default=os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
+        help="Target SQLAlchemy DATABASE_URL.",
+    )
+    p_val_pending.add_argument(
+        "--json", action="store_true", help="Emit machine-readable JSON output."
+    )
+
     # --- Subcommand: status --------------------------------------------------
     p_status = subparsers.add_parser(
         "status", help="Show ingested reports, lifecycle states, and open exceptions."
@@ -577,6 +652,65 @@ def _cmd_normalize_pending(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_validate(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            result = validate_extracted_report(
+                session,
+                args.report_id,
+                force_revalidate=bool(args.force),
+            )
+    finally:
+        engine.dispose()
+
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(_format_validate_line(result))
+    return EXIT_OK
+
+
+def _cmd_validate_pending(args: argparse.Namespace) -> int:
+    _ensure_sqlite_parent_dir(args.database_url)
+    engine = create_write_engine(args.database_url)
+    try:
+        init_db(engine)
+        factory = create_write_session_factory(engine)
+        with factory() as session:
+            results = validate_extracted_reports_sequentially(
+                session,
+                ticker=args.ticker,
+                limit=args.limit,
+                force_revalidate=bool(args.force),
+            )
+    finally:
+        engine.dispose()
+
+    clean_count = sum(1 for r in results if r.outcome == Stage6Outcome.PASSED_CLEAN)
+    halted_count = len(results) - clean_count
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "total": len(results),
+            "passed_clean": clean_count,
+            "halted_with_exceptions": halted_count,
+            "results": [r.to_dict() for r in results],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for res in results:
+            print(_format_validate_line(res))
+        print(
+            f"Summary: total={len(results)} passed_clean={clean_count} "
+            f"halted_with_exceptions={halted_count}"
+        )
+    return EXIT_OK
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     _ensure_sqlite_parent_dir(args.database_url)
     engine = create_write_engine(args.database_url)
@@ -646,6 +780,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_normalize(args)
         if args.command == "normalize-pending":
             return _cmd_normalize_pending(args)
+        if args.command == "validate":
+            return _cmd_validate(args)
+        if args.command == "validate-pending":
+            return _cmd_validate_pending(args)
         if args.command == "status":
             return _cmd_status(args)
     except (FileNotFoundError, IngestionError, ValueError) as exc:
