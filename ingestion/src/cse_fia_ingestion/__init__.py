@@ -1,4 +1,4 @@
-"""CSE-FIA offline ingestion CLI package (Stages 1-5 implemented in T-005, T-006 & T-007)."""
+"""CSE-FIA offline ingestion CLI package (Stages 1-6 implemented in T-005..T-008)."""
 
 from cse_fia_ingestion.cell_normalizer import (
     CellParseStatus,
@@ -129,6 +129,22 @@ from cse_fia_ingestion.stage5 import (
     normalize_extracted_report,
     normalize_pending_reports_sequentially,
 )
+from cse_fia_ingestion.stage6 import (
+    ACCOUNTING_EQUATION_TOLERANCE_RATIO,
+    APPROVED_METRIC_BOUNDS,
+    CheckStatus,
+    EquationEvaluation,
+    Stage6Outcome,
+    Stage6RunResult,
+    Stage6ValidationError,
+    ValidationCheckCategory,
+    ValidationFinding,
+    evaluate_balance_sheet_identity,
+    evaluate_income_statement_identity,
+    evaluate_metric_domain_bound,
+    validate_extracted_report,
+    validate_extracted_reports_sequentially,
+)
 from cse_fia_ingestion.table_fallback import (
     DEFAULT_MIN_ACCEPTABLE_CONFIDENCE,
     DEFAULT_TABLE_FALLBACK_THRESHOLD,
@@ -141,9 +157,11 @@ from cse_fia_ingestion.table_fallback import (
     score_table_structure,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
+    "ACCOUNTING_EQUATION_TOLERANCE_RATIO",
+    "APPROVED_METRIC_BOUNDS",
     "CACHE_SCHEMA_VERSION",
     "DEFAULT_DOCUMENT_TIMEOUT_SECONDS",
     "DEFAULT_MIN_ACCEPTABLE_CONFIDENCE",
@@ -158,12 +176,14 @@ __all__ = [
     "CacheLookupStatus",
     "CacheVersionMetadata",
     "CellParseStatus",
+    "CheckStatus",
     "ClassifiedTableSection",
     "ColumnRole",
     "DoclingExtractionPayload",
     "DoclingParserProtocol",
     "DoclingPrimaryParser",
     "DocumentPageMap",
+    "EquationEvaluation",
     "ExtractionConfigSpec",
     "ExtractionFailureError",
     "ExtractionTimeoutError",
@@ -208,12 +228,17 @@ __all__ = [
     "Stage5NormalizationError",
     "Stage5Outcome",
     "Stage5RunResult",
+    "Stage6Outcome",
+    "Stage6RunResult",
+    "Stage6ValidationError",
     "Stage34Outcome",
     "Stage34RunResult",
     "TableScoreBreakdown",
     "UnitCompatibilityError",
     "UnitDetectionResult",
     "UnitResolutionStatus",
+    "ValidationCheckCategory",
+    "ValidationFinding",
     "__version__",
     "applicable_reported_metrics_for_sector",
     "are_values_within_comparative_parity",
@@ -229,6 +254,9 @@ __all__ = [
     "detect_monetary_or_metric_unit",
     "detect_row_unit_override",
     "display_scale_ulp_in_lkr_mn",
+    "evaluate_balance_sheet_identity",
+    "evaluate_income_statement_identity",
+    "evaluate_metric_domain_bound",
     "extract_definition_variance_note",
     "extract_page_tables_with_pdfplumber",
     "extract_processing_report",
@@ -260,5 +288,7 @@ __all__ = [
     "scale_to_canonical_unit",
     "score_table_structure",
     "stage_document_ingestion",
+    "validate_extracted_report",
+    "validate_extracted_reports_sequentially",
     "validate_staged_document",
 ]
